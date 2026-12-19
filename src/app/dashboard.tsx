@@ -437,11 +437,11 @@ function Brand() {
     <>
       {logoOk ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="brand-logo" src="/logo.png" alt="Sreevel logo" onError={() => setLogoOk(false)} />
+        <img className="brand-logo" src="/logo.png" alt="srivel logo" onError={() => setLogoOk(false)} />
       ) : (
         <span className="brand-mark"><span /><span /><span /><span /></span>
       )}
-      <span className="brand-wordmark">sreevel<span>.</span></span>
+      <span className="brand-wordmark">srivel<span>.</span></span>
     </>
   );
 }
@@ -450,11 +450,11 @@ function ThemeSelect() {
   const [theme, setTheme] = useState("system");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    try { setTheme(localStorage.getItem("sreevel-theme") || "system"); } catch {}
+    try { setTheme(localStorage.getItem("srivel-theme") || "system"); } catch {}
   }, []);
   function change(value: string) {
     setTheme(value);
-    try { localStorage.setItem("sreevel-theme", value); } catch {}
+    try { localStorage.setItem("srivel-theme", value); } catch {}
     const dark = value === "dark" || (value === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }
@@ -516,7 +516,7 @@ function Sidebar({
       <ThemeSelect />
       <div className="profile-card">
         <span className="profile-avatar">S</span>
-        <span className="profile-copy"><strong>Sreevel</strong><span>Store owner</span></span>
+        <span className="profile-copy"><strong>srivel</strong><span>Store owner</span></span>
         <button className="profile-more" type="button" aria-label="Profile options" title="Profile options"><Icon name="more" size={18} /></button>
       </div>
     </aside>
@@ -539,7 +539,7 @@ function AppHeader({
   exportDisabled: boolean;
 }) {
   const meta: Record<View, { crumb: string; title: string; description: string }> = {
-    overview: { crumb: "OVERVIEW", title: "Welcome back, Sreevel", description: "Here’s what’s happening across your catalog." },
+    overview: { crumb: "OVERVIEW", title: "Welcome back, srivel", description: "Here’s what’s happening across your catalog." },
     listings: { crumb: "LISTINGS", title: "Listing manager", description: "Every product listing, organized in one place." },
     products: { crumb: "PRODUCTS", title: "Product catalog", description: "Your source of truth for products and costs." },
     channels: { crumb: "CHANNELS", title: "Sales channels", description: "A clear view of where your products are listed." },
@@ -1038,7 +1038,7 @@ export default function Dashboard() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `sreevel-listings-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `srivel-listings-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();

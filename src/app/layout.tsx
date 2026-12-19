@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sreevel — Marketplace Listing Manager",
+  title: "srivel — Marketplace Listing Manager",
   icons: { icon: "/logo.png" },
   description: "Organize products and manage marketplace listings in one manual workspace.",
 };
@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              'try{var t=localStorage.getItem("sreevel-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}',
+              'try{var t=localStorage.getItem("srivel-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}',
           }}
         />
       </head>
