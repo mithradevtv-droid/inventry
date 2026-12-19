@@ -60,3 +60,9 @@ export const platformReturns = pgTable(
   },
   (table) => [uniqueIndex("platform_returns_order_listing_unique").on(table.orderId, table.listingId)],
 );
+
+export const customChannels = pgTable("custom_channels", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 32 }).notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

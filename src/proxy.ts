@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
     return NODE_ENV === "production" ? new NextResponse("Login is not configured.", { status: 503 }) : NextResponse.next();
   }
   if (request.headers.get("authorization") !== `Basic ${btoa(`${APP_USER}:${APP_PASSWORD}`)}`) {
-    return new NextResponse("Login required", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Shelf"' } });
+    return new NextResponse("Login required", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Sreevel"' } });
   }
   // Block other websites from sending changes with your saved login.
   const site = request.headers.get("sec-fetch-site");

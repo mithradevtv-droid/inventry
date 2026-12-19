@@ -1,13 +1,13 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { catalogProducts, marketplaceListings } from "@/db/schema";
+import { catalogProducts, customChannels, marketplaceListings } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
 const platforms = ["Amazon", "Flipkart", "Meesho", "Myntra", "JioMart"] as const;
 const statuses = ["live", "draft", "review", "paused"] as const;
 
-type Platform = (typeof platforms)[number];
+type Platform = string;
 type ListingStatus = (typeof statuses)[number];
 type ProductInput = { sku: string; name: string; category: string; unitCost: string };
 type ListingInput = {
@@ -51,7 +51,7 @@ function readListing(value: unknown): ListingInput | null {
   const input = asRecord(value);
   if (!input) return null;
 
-  const platform = input.platform;
+  const platform = typeof input.platform === "string" ? input.platform.trim() : "";
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const rawPrice = input.price;
   const rawStock = input.stock;
@@ -59,18 +59,24 @@ function readListing(value: unknown): ListingInput | null {
   const stock = typeof rawStock === "number" || typeof rawStock === "string" ? Number(rawStock) : NaN;
   const status = input.status;
 
-  if (!platforms.includes(platform as Platform) || !title || title.length > 240) return null;
+  if (!platform || platform.length > 32 || !title || title.length > 240) return null;
   if (!Number.isFinite(price) || price < 0 || price > 99999999) return null;
   if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) return null;
   if (!statuses.includes(status as ListingStatus)) return null;
 
   return {
-    platform: platform as Platform,
+    platform,
     title,
     price: price.toFixed(2),
     stock,
     status: status as ListingStatus,
   };
+}
+
+async function channelExists(name: string) {
+  if (platforms.includes(name as (typeof platforms)[number])) return true;
+  const [row] = await db.select({ id: customChannels.id }).from(customChannels).where(eq(customChannels.name, name)).limit(1);
+  return Boolean(row);
 }
 
 function isUniqueViolation(error: unknown) {
@@ -189,6 +195,9 @@ export async function POST(request: Request) {
     if (!listing) {
       return Response.json({ error: "Check the marketplace, title, price, stock, and status." }, { status: 400 });
     }
+    if (!(await channelExists(listing.platform))) {
+      return Response.json({ error: "Unknown channel. Add it on the Channels page first." }, { status: 400 });
+    }
 
     let productId = Number(body.productId);
     if (Number.isInteger(productId) && productId > 0) {
@@ -245,6 +254,9 @@ export async function PATCH(request: Request) {
     const productId = Number(productInput?.id);
     if (!listing || !product || !Number.isInteger(productId) || productId < 1) {
       return Response.json({ error: "Check the product and listing details, then try again." }, { status: 400 });
+    }
+    if (!(await channelExists(listing.platform))) {
+      return Response.json({ error: "Unknown channel. Add it on the Channels page first." }, { status: 400 });
     }
 
     const [existingListing] = await db
@@ -317,3 +329,4 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "Could not delete the listing. Please try again." }, { status: 500 });
   }
 }
+

@@ -4,14 +4,16 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  createContext,
+  useContext,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
-import ReturnsPage from "./returns-page";
+import ReturnsPage, { type ReturnRow } from "./returns-page";
 
 type View = "overview" | "listings" | "products" | "channels" | "returns";
-type Platform = "Amazon" | "Flipkart" | "Meesho" | "Myntra" | "JioMart";
+type Platform = string;
 type ListingStatus = "live" | "draft" | "review" | "paused";
 type StatusFilter = ListingStatus | "all" | "attention";
 type IconName =
@@ -88,7 +90,8 @@ type ProductForm = {
 
 type Toast = { message: string; kind: "success" | "error" };
 
-const PLATFORMS: Platform[] = ["Amazon", "Flipkart", "Meesho", "Myntra", "JioMart"];
+const BUILT_IN_PLATFORMS: Platform[] = ["Amazon", "Flipkart", "Meesho", "Myntra", "JioMart"];
+const ChannelsContext = createContext<Platform[]>(BUILT_IN_PLATFORMS);
 const STATUSES: ListingStatus[] = ["live", "draft", "review", "paused"];
 const EMPTY_LISTING_FORM: ListingForm = {
   productId: "",
@@ -114,14 +117,14 @@ const STATUS_LABELS: Record<ListingStatus, string> = {
   review: "In review",
   paused: "Paused",
 };
-const PLATFORM_STYLE: Record<Platform, string> = {
+const PLATFORM_STYLE: Record<string, string> = {
   Amazon: "amazon",
   Flipkart: "flipkart",
   Meesho: "meesho",
   Myntra: "myntra",
   JioMart: "jiomart",
 };
-const PLATFORM_MARK: Record<Platform, string> = {
+const PLATFORM_MARK: Record<string, string> = {
   Amazon: "a",
   Flipkart: "F",
   Meesho: "m",
@@ -212,7 +215,7 @@ function artColor(sku: string) {
 function PlatformBadge({ platform }: { platform: Platform }) {
   return (
     <span className="platform-badge">
-      <span className={`platform-mark ${PLATFORM_STYLE[platform]}`}>{PLATFORM_MARK[platform]}</span>
+      <span className={`platform-mark ${(PLATFORM_STYLE[platform] ?? "custom")}`}>{(PLATFORM_MARK[platform] ?? platform.slice(0, 1).toUpperCase())}</span>
       <span>{platform}</span>
     </span>
   );
@@ -396,6 +399,7 @@ function ListingHealth({ listings }: { listings: Listing[] }) {
 }
 
 function ChannelSummary({ listings, onSelect }: { listings: Listing[]; onSelect: (platform: Platform) => void }) {
+  const PLATFORMS = useContext(ChannelsContext);
   const channelCounts = PLATFORMS.map((platform) => ({
     platform,
     count: listings.filter((listing) => listing.platform === platform).length,
@@ -427,6 +431,45 @@ function ChannelSummary({ listings, onSelect }: { listings: Listing[]; onSelect:
   );
 }
 
+function Brand() {
+  const [logoOk, setLogoOk] = useState(true);
+  return (
+    <>
+      {logoOk ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="brand-logo" src="/logo.png" alt="Sreevel logo" onError={() => setLogoOk(false)} />
+      ) : (
+        <span className="brand-mark"><span /><span /><span /><span /></span>
+      )}
+      <span className="brand-wordmark">sreevel<span>.</span></span>
+    </>
+  );
+}
+
+function ThemeSelect() {
+  const [theme, setTheme] = useState("system");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    try { setTheme(localStorage.getItem("sreevel-theme") || "system"); } catch {}
+  }, []);
+  function change(value: string) {
+    setTheme(value);
+    try { localStorage.setItem("sreevel-theme", value); } catch {}
+    const dark = value === "dark" || (value === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }
+  return (
+    <label className="theme-select">
+      <span>Theme</span>
+      <select value={theme} onChange={(event) => change(event.target.value)}>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  );
+}
+
 function Sidebar({
   view,
   onChange,
@@ -446,9 +489,7 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <span className="brand-mark"><span /><span /><span /><span /></span>
-        <span className="brand-wordmark">shelf<span>.</span></span>
-        <span className="brand-caption">SELLER STUDIO</span>
+        <Brand />
       </div>
       <nav className="sidebar-nav" aria-label="Workspace navigation">
         <p className="nav-section-label">WORKSPACE</p>
@@ -472,9 +513,10 @@ function Sidebar({
         <div><strong>Manual workspace</strong><span>Ready when you are</span></div>
         <Icon name="check" size={15} />
       </div>
+      <ThemeSelect />
       <div className="profile-card">
-        <span className="profile-avatar">AR</span>
-        <span className="profile-copy"><strong>Alex Rivera</strong><span>Store owner</span></span>
+        <span className="profile-avatar">S</span>
+        <span className="profile-copy"><strong>Sreevel</strong><span>Store owner</span></span>
         <button className="profile-more" type="button" aria-label="Profile options" title="Profile options"><Icon name="more" size={18} /></button>
       </div>
     </aside>
@@ -497,7 +539,7 @@ function AppHeader({
   exportDisabled: boolean;
 }) {
   const meta: Record<View, { crumb: string; title: string; description: string }> = {
-    overview: { crumb: "OVERVIEW", title: "Good morning, Alex", description: "Here’s what’s happening across your catalog." },
+    overview: { crumb: "OVERVIEW", title: "Welcome back, Sreevel", description: "Here’s what’s happening across your catalog." },
     listings: { crumb: "LISTINGS", title: "Listing manager", description: "Every product listing, organized in one place." },
     products: { crumb: "PRODUCTS", title: "Product catalog", description: "Your source of truth for products and costs." },
     channels: { crumb: "CHANNELS", title: "Sales channels", description: "A clear view of where your products are listed." },
@@ -599,6 +641,7 @@ function ListingsPage({
   onEdit: (listing: Listing) => void;
   onDelete: (listing: Listing) => void;
 }) {
+  const PLATFORMS = useContext(ChannelsContext);
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return listings.filter((listing) => {
@@ -702,7 +745,7 @@ function ProductsPage({
                       </div>
                     </td>
                     <td><span className="category-pill">{product.category}</span></td>
-                    <td>{channels.length ? <div className="channel-stack">{channels.slice(0, 3).map((platform) => <span title={platform} className={`stack-mark ${PLATFORM_STYLE[platform]}`} key={platform}>{PLATFORM_MARK[platform]}</span>)}{channels.length > 3 && <span className="stack-more">+{channels.length - 3}</span>}</div> : <span className="muted-cell">Not listed</span>}</td>
+                    <td>{channels.length ? <div className="channel-stack">{channels.slice(0, 3).map((platform) => <span title={platform} className={`stack-mark ${(PLATFORM_STYLE[platform] ?? "custom")}`} key={platform}>{(PLATFORM_MARK[platform] ?? platform.slice(0, 1).toUpperCase())}</span>)}{channels.length > 3 && <span className="stack-more">+{channels.length - 3}</span>}</div> : <span className="muted-cell">Not listed</span>}</td>
                     <td><strong className="stock-value">{stock.toLocaleString()}</strong><span className="table-subtext">{productListings.length} listing{productListings.length === 1 ? "" : "s"}</span></td>
                     <td className="price-cell">{money(product.unitCost)}</td>
                     <td>
@@ -724,10 +767,34 @@ function ProductsPage({
   );
 }
 
-function ChannelsPage({ listings, onSelect }: { listings: Listing[]; onSelect: (platform: Platform) => void }) {
+function ChannelsPage({
+  listings,
+  returns,
+  onSelect,
+  onAddChannel,
+}: {
+  listings: Listing[];
+  returns: ReturnRow[];
+  onSelect: (platform: Platform) => void;
+  onAddChannel: (name: string) => Promise<string>;
+}) {
+  const PLATFORMS = useContext(ChannelsContext);
+  const [newChannel, setNewChannel] = useState("");
+  const [channelError, setChannelError] = useState("");
+  async function submitChannel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = await onAddChannel(newChannel);
+    setChannelError(message);
+    if (!message) setNewChannel("");
+  }
   const total = Math.max(listings.length, 1);
   return (
     <div className="channels-page">
+      <form className="channel-add" onSubmit={(event) => void submitChannel(event)}>
+        <input aria-label="New channel name" placeholder="New channel name, e.g. Ajio" maxLength={32} value={newChannel} onChange={(event) => setNewChannel(event.target.value)} />
+        <button className="button button-primary" type="submit"><Icon name="plus" size={16} /><span>Create channel</span></button>
+      </form>
+      {channelError && <div className="form-error" role="alert">{channelError}</div>}
       <div className="channel-overview-strip">
         <div className="channel-strip-icon"><Icon name="store" size={19} /></div>
         <div><strong>Manual by design</strong><span>Add, update, and track your marketplace details without connecting external accounts.</span></div>
@@ -746,6 +813,7 @@ function ChannelsPage({ listings, onSelect }: { listings: Listing[]; onSelect: (
               <div className="channel-total"><strong>{channelListings.length.toString().padStart(2, "0")}</strong><span>listings</span></div>
               <div className="channel-progress"><span style={{ width: `${Math.max(channelListings.length ? progress : 0, 0)}%` }} /></div>
               <div className="channel-stat-row"><span>Live</span><strong>{live}</strong></div>
+              <div className="channel-stat-row"><span>Returned units</span><strong>{returns.filter((row) => row.platform === platform).reduce((sum, row) => sum + row.quantity, 0).toLocaleString()}</strong></div>
               <div className="channel-stat-row"><span>Units listed</span><strong>{units.toLocaleString()}</strong></div>
               <div className="channel-stat-row"><span>Stock at list price</span><strong>{money(stockValue)}</strong></div>
               <button type="button" className="channel-view-button" onClick={() => onSelect(platform)}>
@@ -779,17 +847,28 @@ export default function Dashboard() {
   const [productForm, setProductForm] = useState<ProductForm>(EMPTY_PRODUCT_FORM);
   const [productError, setProductError] = useState("");
   const [productSaving, setProductSaving] = useState(false);
+  const [returns, setReturns] = useState<ReturnRow[]>([]);
+  const [customChannels, setCustomChannels] = useState<string[]>([]);
+  const allChannels = [...BUILT_IN_PLATFORMS, ...customChannels];
   const [toast, setToast] = useState<Toast | null>(null);
   const [showSampleNotice, setShowSampleNotice] = useState(false);
 
   const loadData = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     try {
-      const response = await fetch("/api/listings", { cache: "no-store" });
+      const [response, channelResponse, returnResponse] = await Promise.all([
+        fetch("/api/listings", { cache: "no-store" }),
+        fetch("/api/channels", { cache: "no-store" }).catch(() => null),
+        fetch("/api/returns", { cache: "no-store" }).catch(() => null),
+      ]);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load catalog data.");
       setListings(data.listings as Listing[]);
       setProducts(data.products as Product[]);
+      try {
+        if (channelResponse?.ok) setCustomChannels((await channelResponse.json()).channels);
+        if (returnResponse?.ok) setReturns((await returnResponse.json()).returns);
+      } catch {}
       setLoadError("");
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Unable to load catalog data.");
@@ -959,12 +1038,25 @@ export default function Dashboard() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `shelf-listings-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `sreevel-listings-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
     showToast("Your CSV export is ready.");
+  }
+
+  async function addChannel(name: string) {
+    try {
+      const response = await fetch("/api/channels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const data = await response.json();
+      if (!response.ok) return String(data.error);
+      await loadData(false);
+      showToast("Channel added.");
+      return "";
+    } catch {
+      return "Could not add the channel.";
+    }
   }
 
   function selectChannel(platform: Platform) {
@@ -975,6 +1067,7 @@ export default function Dashboard() {
   }
 
   return (
+    <ChannelsContext.Provider value={allChannels}>
     <div className="app-shell">
       <Sidebar view={view} onChange={changeView} listingCount={listings.length} />
       <main className="dashboard-main">
@@ -1032,8 +1125,8 @@ export default function Dashboard() {
                   onAddListing={openNewListing}
                 />
               )}
-              {view === "channels" && <ChannelsPage listings={listings} onSelect={selectChannel} />}
-              {view === "returns" && <ReturnsPage listings={listings} onStockChange={() => void loadData(false)} />}
+              {view === "channels" && <ChannelsPage listings={listings} returns={returns} onSelect={selectChannel} onAddChannel={addChannel} />}
+              {view === "returns" && <ReturnsPage listings={listings} returns={returns} channels={allChannels} onChanged={() => void loadData(false)} />}
             </>
           )}
         </div>
@@ -1082,7 +1175,7 @@ export default function Dashboard() {
 
                 <div className="form-section-heading listing-section-heading"><span>02</span><div><strong>Marketplace listing</strong><small>These details are specific to this channel.</small></div></div>
                 <div className="form-grid">
-                  <label className="form-field"><span>Marketplace <b>*</b></span><span className="select-wrap"><select required value={listingForm.platform} onChange={(event) => setListingForm({ ...listingForm, platform: event.target.value as Platform })}>{PLATFORMS.map((platform) => <option key={platform} value={platform}>{platform}</option>)}</select><Icon name="chevronDown" size={15} /></span></label>
+                  <label className="form-field"><span>Marketplace <b>*</b></span><span className="select-wrap"><select required value={listingForm.platform} onChange={(event) => setListingForm({ ...listingForm, platform: event.target.value as Platform })}>{allChannels.map((platform) => <option key={platform} value={platform}>{platform}</option>)}</select><Icon name="chevronDown" size={15} /></span></label>
                   <label className="form-field"><span>Listing status</span><span className="select-wrap"><select value={listingForm.status} onChange={(event) => setListingForm({ ...listingForm, status: event.target.value as ListingStatus })}>{STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}</select><Icon name="chevronDown" size={15} /></span></label>
                   <label className="form-field full-field"><span>Listing title <b>*</b></span><input required maxLength={240} value={listingForm.title} onChange={(event) => setListingForm({ ...listingForm, title: event.target.value })} placeholder="How this product appears on the marketplace" /></label>
                   <label className="form-field"><span>Listing price <b>*</b></span><span className="input-prefix"><span>₹</span><input type="number" min="0" max="99999999" step="0.01" required value={listingForm.price} onChange={(event) => setListingForm({ ...listingForm, price: event.target.value })} placeholder="0.00" /></span></label>
@@ -1123,5 +1216,6 @@ export default function Dashboard() {
 
       {toast && <div className={`toast toast-${toast.kind}`} role="status"><span className="toast-icon"><Icon name={toast.kind === "success" ? "check" : "alert"} size={16} /></span>{toast.message}<button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}><Icon name="x" size={15} /></button></div>}
     </div>
+    </ChannelsContext.Provider>
   );
 }

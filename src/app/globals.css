@@ -495,3 +495,22 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .returns-counts strong { display: block; font-size: 22px; color: var(--ink); }
 .returns-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 0 20px 16px; }
 .returns-panel select, .returns-form input { min-width: 0; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); }
+
+/* Custom channels, logo, theme */
+.platform-mark.custom, .stack-mark.custom { background: #475569; color: #fff; }
+.brand-logo { width: 36px; height: 36px; flex: 0 0 auto; object-fit: contain; border-radius: 10px; }
+.theme-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
+.theme-select select { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.channel-add { display: flex; gap: 8px; margin: 0 0 16px; }
+.channel-add input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--paper); }
+.returns-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; padding: 0 20px 16px; }
+.returns-summary h3 { margin: 0 0 8px; font-size: 13px; }
+.rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 0; font-size: 13px; }
+.rank-row small { color: var(--muted); }
+.rank-bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--green-soft); }
+.rank-bar span { display: block; height: 100%; border-radius: 3px; background: var(--green); }
+.returns-total { padding: 0 20px 12px; font-size: 14px; }
+.returns-total strong { font-size: 26px; margin-right: 6px; }
+html { background: #fff; }
+html[data-theme="dark"] { filter: invert(.93) hue-rotate(180deg); }
+html[data-theme="dark"] img, html[data-theme="dark"] .platform-mark, html[data-theme="dark"] .stack-mark { filter: invert(1) hue-rotate(180deg); }
