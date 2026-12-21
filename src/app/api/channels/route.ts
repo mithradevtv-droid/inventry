@@ -3,7 +3,9 @@ import { db } from "@/db";
 import { fail, isDuplicate, text } from "@/db/stock";
 import { channels } from "@/db/schema";
 
+
 export const dynamic = "force-dynamic";
+
 
 export async function GET() {
   try {
@@ -11,8 +13,8 @@ export async function GET() {
       .select({
         id: channels.id,
         name: channels.name,
-        sold: sql<number>`coalesce((select sum(quantity) from sales where channel_id = ${channels.id}), 0)::int`,
-        returned: sql<number>`coalesce((select sum(quantity) from product_returns where channel_id = ${channels.id}), 0)::int`,
+        sold: sql<number>`coalesce((select sum(s.quantity) from sales s where s.channel_id = "channels"."id"), 0)::int`,
+        returned: sql<number>`coalesce((select sum(r.quantity) from product_returns r where r.channel_id = "channels"."id"), 0)::int`,
       })
       .from(channels)
       .orderBy(asc(channels.name));
@@ -22,6 +24,7 @@ export async function GET() {
     return fail("Could not load channels.", 500);
   }
 }
+
 
 export async function POST(request: Request) {
   try {
@@ -34,4 +37,4 @@ export async function POST(request: Request) {
     console.error(error);
     return fail("Could not add the channel.", 500);
   }
-}
+} 

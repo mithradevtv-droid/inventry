@@ -1,6 +1,8 @@
 "use client";
 
+
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+
 
 type Product = { id: number; name: string; variant: string; sku: string; onHand: number };
 type Channel = { id: number; name: string; sold: number; returned: number };
@@ -8,11 +10,13 @@ type Row = { label: string; units: number; n: number };
 type Sale = { id: number; orderId: string; awb: string; productId: number; channelId: number; product: string; variant: string; channel: string; quantity: number; createdAt: string };
 type Return = { id: number; rmpNumber: string; orderId: string; product: string; variant: string; channel: string; quantity: number; kind: string; createdAt: string };
 
+
 const LOW = 5;
 const full = (name: string, variant: string) => (variant ? `${name} · ${variant}` : name);
 const label = (p: { name: string; variant: string; sku: string }) => full(p.name, p.variant) + (p.sku ? ` [${p.sku}]` : "");
 const pickBySku = (list: Product[] | undefined, value: string) => list?.find((p) => p.sku && p.sku === value.trim().toUpperCase());
 const when = (value: string) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 
 async function call(method: string, url: string, body?: object) {
   try {
@@ -23,6 +27,7 @@ async function call(method: string, url: string, body?: object) {
     return { data: null, error: "Network problem. Try again." };
   }
 }
+
 
 function useLoad<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
@@ -38,6 +43,7 @@ function useLoad<T>(url: string) {
   }, [reload]);
   return { data, error, reload };
 }
+
 
 function Ranking({ title, rows }: { title: string; rows: Row[] }) {
   const max = Math.max(...rows.map((row) => Number(row.units)), 1);
@@ -55,6 +61,7 @@ function Ranking({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
+
 function Panel({ title, note, children }: { title: string; note: string; children: ReactNode }) {
   return (
     <section className="panel returns-panel">
@@ -64,9 +71,50 @@ function Panel({ title, note, children }: { title: string; note: string; childre
   );
 }
 
+
 const Error = ({ text }: { text: string }) => (text ? <div className="form-error" role="alert">{text}</div> : null);
 
+
 type Summary = { soldUnits: number; orders: number; returnedUnits: number; lowStock: number; salesByChannel: Row[]; salesByProduct: Row[]; returnsByChannel: Row[]; returnsByProduct: Row[] };
+
+
+function ExportData() {
+  return (
+    <Panel title="Export data" note="Download every product with its stock, sales and returns, split by channel.">
+      <a className="button button-primary" href="/api/export" download>Download CSV</a>
+    </Panel>
+  );
+}
+
+
+function ResetData() {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+
+  async function reset() {
+    setError("");
+    if (!window.confirm("WARNING: this permanently deletes ALL products, stock, sales, returns and channels.\n\nThis cannot be undone. Continue?")) return;
+    const typed = window.prompt('Type RESET to confirm.');
+    if (typed !== "RESET") return setError(typed === null ? "" : "Reset cancelled. You must type RESET exactly.");
+    setBusy(true);
+    const result = await call("POST", "/api/reset", { confirm: "RESET" });
+    setBusy(false);
+    if (result.error) return setError(result.error);
+    window.location.reload();
+  }
+
+
+  return (
+    <Panel title="Danger zone" note="Delete all data and start fresh. This cannot be undone.">
+      <button type="button" className="button button-secondary" disabled={busy} onClick={() => void reset()}>
+        {busy ? "Resetting…" : "Reset all data"}
+      </button>
+      <Error text={error} />
+    </Panel>
+  );
+}
+
 
 export function Overview() {
   const { data, error } = useLoad<Summary>("/api/overview");
@@ -92,9 +140,12 @@ export function Overview() {
           </div>
         </Panel>
       )}
+      <ExportData />
+      <ResetData />
     </>
   );
 }
+
 
 export function SalesPage() {
   const products = useLoad<{ products: Product[] }>("/api/products");
@@ -111,6 +162,7 @@ export function SalesPage() {
   const productRef = useRef<HTMLSelectElement>(null);
   const channelRef = useRef<HTMLSelectElement>(null);
 
+
   function scanSku() {
     const found = pickBySku(products.data?.products, skuScan);
     if (!found) { setError(skuScan.trim() ? "No product with that SKU." : ""); return productRef.current?.focus(); }
@@ -119,6 +171,7 @@ export function SalesPage() {
     setSkuScan("");
     (form.channelId ? orderRef.current : channelRef.current)?.focus();
   }
+
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,6 +188,7 @@ export function SalesPage() {
     awbRef.current?.focus();
   }
 
+
   async function undo(sale: Sale) {
     if (!window.confirm(`Undo order ${sale.orderId}? ${sale.quantity} unit(s) go back to stock.`)) return;
     const result = await call("DELETE", `/api/sales?id=${sale.id}`);
@@ -142,6 +196,7 @@ export function SalesPage() {
     void products.reload();
     void sales.reload();
   }
+
 
   return (
     <Panel title="Record a sale" note="Scan the AWB and order ID, then the product and channel. Stock drops.">
@@ -185,6 +240,7 @@ export function SalesPage() {
   );
 }
 
+
 export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   const products = useLoad<{ products: Product[] }>("/api/products");
   const [form, setForm] = useState({ name: "", variant: "", sku: "" });
@@ -193,6 +249,7 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   const [added, setAdded] = useState(false);
   const [search, setSearch] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
+
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -205,6 +262,7 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
     nameRef.current?.focus();
   }
 
+
   async function saveEdit() {
     if (!edit) return;
     const result = await call("PATCH", "/api/products", edit);
@@ -212,11 +270,13 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
     if (!result.error) { setEdit(null); void products.reload(); }
   }
 
+
   async function remove(p: Product) {
     if (!window.confirm(`Delete ${label(p)}? Its stock entries are deleted too.`)) return;
     setError((await call("DELETE", `/api/products?id=${p.id}`)).error);
     void products.reload();
   }
+
 
   const list = products.data?.products ?? [];
   const text = search.trim().toLowerCase();
@@ -271,6 +331,7 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   );
 }
 
+
 export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   const products = useLoad<{ products: Product[] }>("/api/products");
   const [add, setAdd] = useState({ productId: "", quantity: "", note: "" });
@@ -282,6 +343,7 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   const qtyRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
+
 
   async function addStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -295,17 +357,20 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
     setSkuScan("");
   }
 
+
   function pickRow(p: Product) {
     setAdd({ ...add, productId: String(p.id) });
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     qtyRef.current?.focus();
   }
 
+
   const list = products.data?.products ?? [];
   const text = search.trim().toLowerCase();
   const shown = list.filter((p) => (filter === "all" || (filter === "out" ? p.onHand <= 0 : p.onHand <= LOW)) && (!text || `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text)));
   const low = list.filter((p) => p.onHand > 0 && p.onHand <= LOW).length;
   const out = list.filter((p) => p.onHand <= 0).length;
+
 
   if (products.data && !list.length) {
     return (
@@ -314,6 +379,7 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
       </Panel>
     );
   }
+
 
   return (
     <>
@@ -374,6 +440,7 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   );
 }
 
+
 export function ReturnsPage() {
   const products = useLoad<{ products: Product[] }>("/api/products");
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
@@ -384,6 +451,7 @@ export function ReturnsPage() {
   const orderRef = useRef<HTMLInputElement>(null);
   const rmpRef = useRef<HTMLInputElement>(null);
   const productRef = useRef<HTMLSelectElement>(null);
+
 
   // Scanning the order ID fills product and channel from the recorded sale.
   async function lookup() {
@@ -400,6 +468,7 @@ export function ReturnsPage() {
     } else setHint("No sale found for this order. Choose the product and channel.");
   }
 
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = await call("POST", "/api/returns", form);
@@ -412,11 +481,13 @@ export function ReturnsPage() {
     rmpRef.current?.focus();
   }
 
+
   async function remove(row: Return) {
     if (!window.confirm(`Delete the return for order ${row.orderId}?`)) return;
     setError((await call("DELETE", `/api/returns?id=${row.id}`)).error);
     void returns.reload();
   }
+
 
   const rows = returns.data?.returns ?? [];
   const group = (keyOf: (r: Return) => string): Row[] => {
@@ -429,6 +500,7 @@ export function ReturnsPage() {
     });
     return [...map.values()].sort((a, b) => b.units - a.units);
   };
+
 
   return (
     <Panel title="Returns" note="Scan the AWB number and the order ID. Returns do not go back to stock.">
@@ -479,10 +551,12 @@ export function ReturnsPage() {
   );
 }
 
+
 export function ChannelsPage() {
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -490,6 +564,7 @@ export function ChannelsPage() {
     setError(result.error);
     if (!result.error) { setName(""); void channels.reload(); }
   }
+
 
   return (
     <Panel title="Channels" note="Where you sell. Sold and returned units for each.">
@@ -512,6 +587,7 @@ export function ChannelsPage() {
   );
 }
 
+
 type HistoryEvent = { type: "stock" | "sale" | "return"; at: string; quantity: number; orderId: string; awb: string; channel: string; note: string; kind: string; balance: number | null };
 type History = {
   product: { id: number; name: string; variant: string; sku: string };
@@ -520,8 +596,10 @@ type History = {
   events: HistoryEvent[];
 };
 
+
 const eventName = (e: HistoryEvent) =>
   e.type === "stock" ? (e.quantity > 0 ? "Stock added" : "Stock corrected") : e.type === "sale" ? "Sold" : e.kind === "cancelled" ? "Cancelled order" : "Returned";
+
 
 export function HistoryPage() {
   const products = useLoad<{ products: Product[] }>("/api/products");
@@ -530,8 +608,10 @@ export function HistoryPage() {
   const [mode, setMode] = useState<"simple" | "detailed">("simple");
   const [error, setError] = useState("");
 
+
   const text = query.trim().toLowerCase();
   const matches = text ? (products.data?.products ?? []).filter((p) => `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text)).slice(0, 12) : [];
+
 
   async function open(id: number) {
     setError("");
@@ -539,6 +619,7 @@ export function HistoryPage() {
     setError(result.error);
     if (!result.error) { setHistory(result.data); setQuery(""); }
   }
+
 
   return (
     <Panel title="Product history" note="Search by SKU or product name to see everything that happened to it.">
