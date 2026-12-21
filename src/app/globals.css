@@ -514,3 +514,26 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 html { background: #fff; }
 html[data-theme="dark"] { filter: invert(.93) hue-rotate(180deg); }
 html[data-theme="dark"] img, html[data-theme="dark"] .platform-mark, html[data-theme="dark"] .stack-mark { filter: invert(1) hue-rotate(180deg); }
+
+.stock-flag { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.stock-flag-ok { background: #dcfce7; color: #166534; }
+.stock-flag-warn { background: #fef3c7; color: #92400e; }
+.stock-flag-bad { background: #fee2e2; color: #991b1b; }
+.level-input { width: 72px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); }
+
+/* Forms and lists */
+.fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.fld input, .fld select { width: 100%; }
+.returns-form { align-items: end; gap: 12px; }
+.returns-panel input, .returns-panel select { min-height: 40px; color: var(--ink); font-size: 14px; }
+.returns-panel input:focus, .returns-panel select:focus { outline: 2px solid var(--green, #4f8a61); outline-offset: 1px; }
+.returns-panel .listing-table input { min-height: 34px; width: 100%; }
+.notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 14px; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.notice-ok { background: #e8f5ec; color: #1f6b3a; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 20px 12px; }
+.toolbar input { flex: 1 1 220px; }
+.chip { padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: 13px; cursor: pointer; }
+.chip-active { border-color: var(--green, #4f8a61); background: #e8f5ec; color: #1f6b3a; font-weight: 600; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.empty-state .button { margin-top: 10px; }
+.panel + .panel, .metrics-grid + div { margin-top: 16px; }

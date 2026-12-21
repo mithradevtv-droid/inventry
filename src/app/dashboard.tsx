@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ChannelsPage, HistoryPage, Overview, ReturnsPage, SalesPage, StockPage } from "./views";
+import { ChannelsPage, HistoryPage, Overview, ProductsPage, ReturnsPage, SalesPage, StockPage } from "./views";
 
-type View = "overview" | "history" | "sales" | "stock" | "returns" | "channels";
+type View = "overview" | "history" | "sales" | "products" | "stock" | "returns" | "channels";
 
 type IconName =
   | "grid"
@@ -136,7 +136,8 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
   { view: "overview", label: "Overview", icon: "grid" },
   { view: "history", label: "Search", icon: "search" },
   { view: "sales", label: "Sales", icon: "tag" },
-  { view: "stock", label: "Stock", icon: "box" },
+  { view: "products", label: "Products", icon: "box" },
+  { view: "stock", label: "Stock", icon: "layers" },
   { view: "returns", label: "Returns", icon: "refresh" },
   { view: "channels", label: "Channels", icon: "store" },
 ];
@@ -145,7 +146,8 @@ const META: Record<View, { title: string; description: string }> = {
   overview: { title: "Welcome back, Sreevel", description: "The last 30 days at a glance." },
   history: { title: "Product history", description: "Search a SKU or name to see its full history." },
   sales: { title: "Sales", description: "Scan an order and the stock drops." },
-  stock: { title: "Stock", description: "One stock for each product and size." },
+  products: { title: "Products", description: "Add the products you sell." },
+  stock: { title: "Stock", description: "Update stock as new stock arrives." },
   returns: { title: "Returns", description: "Which products and channels return most." },
   channels: { title: "Channels", description: "Where your products sell." },
 };
@@ -183,7 +185,8 @@ export default function Dashboard() {
         {view === "overview" && <Overview />}
         {view === "history" && <HistoryPage />}
         {view === "sales" && <SalesPage />}
-        {view === "stock" && <StockPage />}
+        {view === "products" && <ProductsPage onGoStock={() => setView("stock")} />}
+        {view === "stock" && <StockPage onGoProducts={() => setView("products")} />}
         {view === "returns" && <ReturnsPage />}
         {view === "channels" && <ChannelsPage />}
       </main>

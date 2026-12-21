@@ -146,28 +146,28 @@ export function SalesPage() {
   return (
     <Panel title="Record a sale" note="Scan the AWB and order ID, then the product and channel. Stock drops.">
       <form className="returns-form" onSubmit={(e) => void save(e)}>
-        <input ref={awbRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.awb}
+        <label className="fld"><span>AWB number</span><input ref={awbRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.awb}
           onChange={(e) => setForm({ ...form, awb: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} />
-        <input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
+        <label className="fld"><span>Order ID</span><input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
           onChange={(e) => setForm({ ...form, orderId: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); skuRef.current?.focus(); } }} />
-        <input ref={skuRef} maxLength={80} aria-label="SKU" placeholder="Scan SKU (optional)" value={skuScan}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); skuRef.current?.focus(); } }} /></label>
+        <label className="fld"><span>SKU</span><input ref={skuRef} maxLength={80} aria-label="SKU" placeholder="Scan SKU (optional)" value={skuScan}
           onChange={(e) => setSkuScan(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scanSku(); } }} />
-        <select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scanSku(); } }} /></label>
+        <label className="fld"><span>Product</span><select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
           <option value="">Product…</option>
           {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} left)</option>)}
-        </select>
-        <select ref={channelRef} required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
+        </select></label>
+        <label className="fld"><span>Channel</span><select ref={channelRef} required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
           <option value="">Channel…</option>
           {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+        </select></label>
+        <label className="fld"><span>Quantity</span><input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
         <button className="button button-primary" disabled={busy}>Save sale</button>
       </form>
       <Error text={error || products.error || sales.error} />
-      {message && <div className="returns-total">{message}</div>}
+      {message && <div className="notice notice-ok">{message}</div>}
       <div className="table-scroll">
         <table className="listing-table">
           <thead><tr><th>Order ID</th><th>AWB</th><th>Product</th><th>Channel</th><th>Qty</th><th>Time</th><th /></tr></thead>
@@ -185,78 +185,192 @@ export function SalesPage() {
   );
 }
 
-export function StockPage() {
+export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   const products = useLoad<{ products: Product[] }>("/api/products");
-  const [newProduct, setNewProduct] = useState({ name: "", variant: "", sku: "", openingStock: "" });
-  const [add, setAdd] = useState({ productId: "", quantity: "", note: "" });
-  const [skuScan, setSkuScan] = useState("");
-  const qtyRef = useRef<HTMLInputElement>(null);
-  const addSelectRef = useRef<HTMLSelectElement>(null);
+  const [form, setForm] = useState({ name: "", variant: "", sku: "" });
+  const [edit, setEdit] = useState<{ id: number; name: string; variant: string; sku: string } | null>(null);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [added, setAdded] = useState(false);
+  const [search, setSearch] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = await call("POST", "/api/products", newProduct);
+    const result = await call("POST", "/api/products", form);
     setError(result.error);
-    if (!result.error) { setNewProduct({ name: "", variant: "", sku: "", openingStock: "" }); setMessage("Product added."); void products.reload(); }
+    if (result.error) return;
+    setForm({ name: "", variant: "", sku: "" });
+    setAdded(true);
+    void products.reload();
+    nameRef.current?.focus();
   }
+
+  async function saveEdit() {
+    if (!edit) return;
+    const result = await call("PATCH", "/api/products", edit);
+    setError(result.error);
+    if (!result.error) { setEdit(null); void products.reload(); }
+  }
+
+  async function remove(p: Product) {
+    if (!window.confirm(`Delete ${label(p)}? Its stock entries are deleted too.`)) return;
+    setError((await call("DELETE", `/api/products?id=${p.id}`)).error);
+    void products.reload();
+  }
+
+  const list = products.data?.products ?? [];
+  const text = search.trim().toLowerCase();
+  const shown = list.filter((p) => !text || `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text));
+  return (
+    <>
+      <Panel title="Add a product" note="Only the name is needed. Add one entry for each size or variant.">
+        <form className="returns-form" onSubmit={(e) => void create(e)}>
+          <label className="fld"><span>Product name</span><input ref={nameRef} required autoFocus maxLength={180} aria-label="Product name" placeholder="e.g. Cotton Kurti" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label className="fld"><span>Size or variant (optional)</span><input maxLength={60} aria-label="Size or variant (optional)" placeholder="e.g. M, Red / L" value={form.variant} onChange={(e) => setForm({ ...form, variant: e.target.value })} /></label>
+          <label className="fld"><span>SKU ID (optional)</span><input maxLength={80} aria-label="SKU ID (optional)" placeholder="Scan or type SKU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label>
+          <button className="button button-primary">Add product</button>
+        </form>
+        <Error text={error || products.error} />
+        {added && !error && (
+          <div className="notice notice-ok">
+            Product added. Next, add its stock. <button type="button" className="button button-secondary" onClick={onGoStock}>Go to Stock</button>
+          </div>
+        )}
+      </Panel>
+      <Panel title={`Your products (${list.length})`} note="Edit a name, size or SKU any time.">
+        <div className="toolbar"><input aria-label="Search products" placeholder="Search name or SKU" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+        {shown.length ? (
+          <div className="table-scroll">
+            <table className="listing-table">
+              <thead><tr><th>Product</th><th>Size / variant</th><th>SKU</th><th>In stock</th><th /></tr></thead>
+              <tbody>
+                {shown.map((p) =>
+                  edit?.id === p.id ? (
+                    <tr key={p.id}>
+                      <td><input aria-label="Name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></td>
+                      <td><input aria-label="Variant" value={edit.variant} onChange={(e) => setEdit({ ...edit, variant: e.target.value })} /></td>
+                      <td><input aria-label="SKU" value={edit.sku} onChange={(e) => setEdit({ ...edit, sku: e.target.value })} /></td>
+                      <td>{p.onHand}</td>
+                      <td className="row-actions"><button type="button" className="button button-primary" onClick={() => void saveEdit()}>Save</button><button type="button" className="button button-secondary" onClick={() => setEdit(null)}>Cancel</button></td>
+                    </tr>
+                  ) : (
+                    <tr key={p.id}>
+                      <td><strong>{p.name}</strong></td><td>{p.variant || "–"}</td><td>{p.sku || "–"}</td><td>{p.onHand}</td>
+                      <td className="row-actions"><button type="button" className="button button-secondary" onClick={() => setEdit({ id: p.id, name: p.name, variant: p.variant, sku: p.sku })}>Edit</button><button type="button" className="button button-secondary" onClick={() => void remove(p)}>Delete</button></td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state"><strong>{list.length ? "No match" : "No products yet"}</strong><p>{list.length ? "Try another name or SKU." : "Add your first product above."}</p></div>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
+  const products = useLoad<{ products: Product[] }>("/api/products");
+  const [add, setAdd] = useState({ productId: "", quantity: "", note: "" });
+  const [skuScan, setSkuScan] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [filter, setFilter] = useState<"all" | "low" | "out">("all");
+  const [search, setSearch] = useState("");
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const selectRef = useRef<HTMLSelectElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   async function addStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = await call("POST", "/api/stock", add);
     setError(result.error);
-    if (!result.error) { setAdd({ ...add, quantity: "", note: "" }); setMessage(`Saved. Now ${result.data.onHand} in stock.`); void products.reload(); }
+    if (result.error) return;
+    const p = list.find((item) => String(item.id) === add.productId);
+    setMessage(`${p ? label(p) : "Product"}: now ${result.data.onHand} in stock.`);
+    setAdd({ ...add, productId: "", quantity: "", note: "" });
+    void products.reload();
+    setSkuScan("");
+  }
+
+  function pickRow(p: Product) {
+    setAdd({ ...add, productId: String(p.id) });
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    qtyRef.current?.focus();
   }
 
   const list = products.data?.products ?? [];
+  const text = search.trim().toLowerCase();
+  const shown = list.filter((p) => (filter === "all" || (filter === "out" ? p.onHand <= 0 : p.onHand <= LOW)) && (!text || `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text)));
+  const low = list.filter((p) => p.onHand > 0 && p.onHand <= LOW).length;
+  const out = list.filter((p) => p.onHand <= 0).length;
+
+  if (products.data && !list.length) {
+    return (
+      <Panel title="Stock" note="Add stock whenever new stock arrives.">
+        <div className="empty-state"><strong>No products yet</strong><p>Add your products first, then come back to add stock.</p><button type="button" className="button button-primary" onClick={onGoProducts}>Go to Products</button></div>
+      </Panel>
+    );
+  }
+
   return (
-    <Panel title="Stock" note="One stock per product and size. Add stock when new stock arrives.">
-      <div className="returns-counts">
-        <div><strong>{list.reduce((sum, p) => sum + p.onHand, 0)}</strong>Units in stock</div>
-        <div><strong>{list.filter((p) => p.onHand <= LOW).length}</strong>Low or out of stock</div>
+    <>
+      <div className="metrics-grid">
+        {([["Units in stock", list.reduce((sum, p) => sum + p.onHand, 0)], ["Products", list.length], ["Low stock", low], ["Out of stock", out]] as [string, number][]).map(([name, value]) => (
+          <article className="metric-card" key={name}><div className="metric-card-top"><span className="metric-label">{name}</span></div><div className="metric-value">{value}</div></article>
+        ))}
       </div>
-      <form className="returns-form" onSubmit={(e) => void addStock(e)}>
-        <input maxLength={80} aria-label="SKU" placeholder="Scan SKU (optional)" value={skuScan}
-          onChange={(e) => setSkuScan(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            const found = pickBySku(list, skuScan);
-            if (found) { setAdd({ ...add, productId: String(found.id) }); setSkuScan(""); setError(""); qtyRef.current?.focus(); }
-            else { setError(skuScan.trim() ? "No product with that SKU." : ""); addSelectRef.current?.focus(); }
-          }} />
-        <select ref={addSelectRef} required aria-label="Product" value={add.productId} onChange={(e) => setAdd({ ...add, productId: e.target.value })}>
-          <option value="">Add stock to…</option>
-          {list.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-        </select>
-        <input ref={qtyRef} required type="number" aria-label="Quantity" placeholder="Qty (minus to correct)" value={add.quantity} onChange={(e) => setAdd({ ...add, quantity: e.target.value })} />
-        <input maxLength={200} aria-label="Note" placeholder="Note (optional)" value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} />
-        <button className="button button-primary">Add stock</button>
-      </form>
-      <form className="returns-form" onSubmit={(e) => void create(e)}>
-        <input required maxLength={180} aria-label="Product name" placeholder="New product name" value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} />
-        <input maxLength={60} aria-label="Variant" placeholder="Size / variant (optional)" value={newProduct.variant} onChange={(e) => setNewProduct({ ...newProduct, variant: e.target.value })} />
-        <input maxLength={80} aria-label="SKU ID" placeholder="SKU ID (optional)" value={newProduct.sku} onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value })} />
-        <input type="number" min="0" aria-label="Opening stock" placeholder="Opening stock" value={newProduct.openingStock} onChange={(e) => setNewProduct({ ...newProduct, openingStock: e.target.value })} />
-        <button className="button button-secondary">Add product</button>
-      </form>
-      <Error text={error || products.error} />
-      {message && !error && <div className="returns-total">{message}</div>}
-      <div className="table-scroll">
-        <table className="listing-table">
-          <thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Status</th></tr></thead>
-          <tbody>
-            {list.map((p) => (
-              <tr key={p.id}>
-                <td>{full(p.name, p.variant)}</td><td>{p.sku || "–"}</td><td><strong>{p.onHand}</strong></td>
-                <td><span className={`stock-flag ${p.onHand <= 0 ? "stock-flag-bad" : p.onHand <= LOW ? "stock-flag-warn" : "stock-flag-ok"}`}>{p.onHand <= 0 ? "Out of stock" : p.onHand <= LOW ? "Low stock" : "OK"}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={formRef}>
+        <Panel title="New stock arrived" note="Scan the SKU or choose the product, then enter how many came.">
+          <form className="returns-form" onSubmit={(e) => void addStock(e)}>
+            <label className="fld"><span>Scan SKU (optional)</span><input maxLength={80} aria-label="Scan SKU (optional)" placeholder="Scan SKU" value={skuScan}
+              onChange={(e) => setSkuScan(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const found = pickBySku(list, skuScan);
+                if (found) { setAdd({ ...add, productId: String(found.id) }); setSkuScan(""); setError(""); qtyRef.current?.focus(); }
+                else { setError(skuScan.trim() ? "No product with that SKU." : ""); selectRef.current?.focus(); }
+              }} /></label>
+            <label className="fld"><span>Product</span><select ref={selectRef} required aria-label="Product" value={add.productId} onChange={(e) => setAdd({ ...add, productId: e.target.value })}>
+              <option value="">Choose product…</option>
+              {list.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} now)</option>)}
+            </select></label>
+            <label className="fld"><span>Quantity arrived</span><input ref={qtyRef} required type="number" aria-label="Quantity arrived" placeholder="Use minus to correct" value={add.quantity} onChange={(e) => setAdd({ ...add, quantity: e.target.value })} /></label>
+            <label className="fld"><span>Note (optional)</span><input maxLength={200} aria-label="Note (optional)" placeholder="Supplier, bill no." value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} /></label>
+            <button className="button button-primary">Add to stock</button>
+          </form>
+          <Error text={error || products.error} />
+          {message && !error && <div className="notice notice-ok">{message}</div>}
+        </Panel>
       </div>
-    </Panel>
+      <Panel title="Current stock" note="Tap Add stock on a row to fill the form above.">
+        <div className="toolbar">
+          <input aria-label="Search stock" placeholder="Search name or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {(["all", "low", "out"] as const).map((key) => (
+            <button key={key} type="button" className={`chip ${filter === key ? "chip-active" : ""}`} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "low" ? "Low" : "Out of stock"}</button>
+          ))}
+        </div>
+        {shown.length ? (
+          <div className="table-scroll">
+            <table className="listing-table">
+              <thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {shown.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.name}</strong>{p.variant && <><br /><small>{p.variant}</small></>}</td><td>{p.sku || "–"}</td><td><strong>{p.onHand}</strong></td>
+                    <td><span className={`stock-flag ${p.onHand <= 0 ? "stock-flag-bad" : p.onHand <= LOW ? "stock-flag-warn" : "stock-flag-ok"}`}>{p.onHand <= 0 ? "Out of stock" : p.onHand <= LOW ? "Low stock" : "OK"}</span></td>
+                    <td className="row-actions"><button type="button" className="button button-secondary" onClick={() => pickRow(p)}>Add stock</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div className="empty-state"><strong>Nothing here</strong><p>No products match this filter.</p></div>}
+      </Panel>
+    </>
   );
 }
 
@@ -324,25 +438,25 @@ export function ReturnsPage() {
         <Ranking title="Returns by product (highest first)" rows={group((r) => full(r.product, r.variant))} />
       </div>
       <form className="returns-form" onSubmit={(e) => void save(e)}>
-        <input ref={rmpRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.rmpNumber}
+        <label className="fld"><span>AWB number</span><input ref={rmpRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.rmpNumber}
           onChange={(e) => setForm({ ...form, rmpNumber: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} />
-        <input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
+        <label className="fld"><span>Order ID</span><input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
           onChange={(e) => setForm({ ...form, orderId: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(); } }} />
-        <select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(); } }} /></label>
+        <label className="fld"><span>Product</span><select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
           <option value="">Product…</option>
           {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-        </select>
-        <select required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
+        </select></label>
+        <label className="fld"><span>Channel</span><select required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
           <option value="">Channel…</option>
           {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <select aria-label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+        </select></label>
+        <label className="fld"><span>Type</span><select aria-label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
           <option value="return">Return</option>
           <option value="cancelled">Cancelled order</option>
-        </select>
-        <input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+        </select></label>
+        <label className="fld"><span>Quantity</span><input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
         <button className="button button-primary">Save return</button>
       </form>
       {hint && <div className="returns-total">{hint}</div>}
@@ -380,7 +494,7 @@ export function ChannelsPage() {
   return (
     <Panel title="Channels" note="Where you sell. Sold and returned units for each.">
       <form className="returns-form" onSubmit={(e) => void add(e)}>
-        <input required minLength={2} maxLength={40} aria-label="New channel" placeholder="New channel name, e.g. Ajio" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="fld"><span>New channel</span><input required minLength={2} maxLength={40} aria-label="New channel" placeholder="New channel name, e.g. Ajio" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <button className="button button-primary">Create channel</button>
       </form>
       <Error text={error || channels.error} />
@@ -429,7 +543,7 @@ export function HistoryPage() {
   return (
     <Panel title="Product history" note="Search by SKU or product name to see everything that happened to it.">
       <form className="returns-form" onSubmit={(e) => { e.preventDefault(); const exact = matches.find((p) => p.sku && p.sku.toLowerCase() === text); const pick = exact ?? matches[0]; if (pick) void open(pick.id); }}>
-        <input autoFocus aria-label="Search" placeholder="Type or scan SKU ID, or product name" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label className="fld"><span>Search</span><input autoFocus aria-label="Search" placeholder="Type or scan SKU ID, or product name" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         <button className="button button-primary">Search</button>
       </form>
       <Error text={error || products.error} />

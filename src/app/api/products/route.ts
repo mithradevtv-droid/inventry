@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { onHandSql, fail, isDuplicate, text, whole } from "@/db/stock";
 import { products, stockEntries } from "@/db/schema";
@@ -37,5 +37,35 @@ export async function POST(request: Request) {
     if (isDuplicate(error)) return fail("That product, variant or SKU already exists.", 409);
     console.error(error);
     return fail("Could not save the product.", 500);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const id = whole(body?.id);
+    const name = text(body?.name, 180);
+    if (!Number.isInteger(id) || !name) return fail("Enter a product name.");
+    await db.update(products).set({ name, variant: text(body?.variant, 60), sku: text(body?.sku, 80).toUpperCase() }).where(eq(products.id, id));
+    return Response.json({ ok: true });
+  } catch (error) {
+    if (isDuplicate(error)) return fail("That product, variant or SKU already exists.", 409);
+    console.error(error);
+    return fail("Could not update the product.", 500);
+  }
+}
+
+// Only products with no sales or returns can be deleted. Their stock entries go with them.
+export async function DELETE(request: Request) {
+  try {
+    const id = whole(new URL(request.url).searchParams.get("id"));
+    if (!Number.isInteger(id)) return fail("Invalid product.");
+    await db.delete(products).where(eq(products.id, id));
+    return Response.json({ ok: true });
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23503") return fail("This product has sales or returns, so it cannot be deleted.", 409);
+    console.error(error);
+    return fail("Could not delete the product.", 500);
   }
 }
