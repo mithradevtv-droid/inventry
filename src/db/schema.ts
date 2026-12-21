@@ -1,68 +1,62 @@
-import {
-  index,
-  integer,
-  numeric,
-  pgTable,
-  serial,
-  text,
-  timestamp,
-  uniqueIndex,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { index, integer, pgTable, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 
-export const catalogProducts = pgTable(
-  "catalog_products",
+export const products = pgTable(
+  "products",
   {
     id: serial("id").primaryKey(),
-    sku: varchar("sku", { length: 80 }).notNull().unique(),
     name: varchar("name", { length: 180 }).notNull(),
-    category: varchar("category", { length: 80 }).notNull().default("Uncategorized"),
-    unitCost: numeric("unit_cost", { precision: 10, scale: 2 }).notNull().default("0.00"),
+    variant: varchar("variant", { length: 60 }).notNull().default(""),
+    sku: varchar("sku", { length: 80 }).notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("catalog_products_name_idx").on(table.name)],
-);
-
-export const marketplaceListings = pgTable(
-  "marketplace_listings",
-  {
-    id: serial("id").primaryKey(),
-    productId: integer("product_id")
-      .notNull()
-      .references(() => catalogProducts.id, { onDelete: "cascade" }),
-    platform: varchar("platform", { length: 32 }).notNull(),
-    title: varchar("title", { length: 240 }).notNull(),
-    price: numeric("price", { precision: 10, scale: 2 }).notNull().default("0.00"),
-    stock: integer("stock").notNull().default(0),
-    status: varchar("status", { length: 24 }).notNull().default("draft"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("marketplace_listings_product_platform_unique").on(table.productId, table.platform),
-    index("marketplace_listings_updated_at_idx").on(table.updatedAt),
+  (t) => [
+    uniqueIndex("products_name_variant_unique").on(t.name, t.variant),
+    uniqueIndex("products_sku_unique").on(t.sku).where(sql`${t.sku} <> ''`),
   ],
 );
 
-export const platformReturns = pgTable(
-  "platform_returns",
-  {
-    id: serial("id").primaryKey(),
-    listingId: integer("listing_id").notNull().references(() => marketplaceListings.id, { onDelete: "restrict" }),
-    orderId: varchar("order_id", { length: 80 }).notNull(),
-    awb: varchar("awb", { length: 80 }).notNull().default(""),
-    type: varchar("type", { length: 32 }).notNull(),
-    quantity: integer("quantity").notNull(),
-    status: varchar("status", { length: 24 }).notNull().default("in_transit"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [uniqueIndex("platform_returns_order_listing_unique").on(table.orderId, table.listingId)],
-);
-
-export const customChannels = pgTable("custom_channels", {
+export const channels = pgTable("channels", {
   id: serial("id").primaryKey(),
-  name: varchar("name", { length: 32 }).notNull().unique(),
+  name: varchar("name", { length: 40 }).notNull().unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Stock added (positive) or corrected (negative). Sales are subtracted separately.
+export const stockEntries = pgTable("stock_entries", {
+  id: serial("id").primaryKey(),
+  productId: integer("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  quantity: integer("quantity").notNull(),
+  note: varchar("note", { length: 200 }).notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sales = pgTable(
+  "sales",
+  {
+    id: serial("id").primaryKey(),
+    orderId: varchar("order_id", { length: 80 }).notNull(),
+    awb: varchar("awb", { length: 80 }).notNull().default(""),
+    productId: integer("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+    channelId: integer("channel_id").notNull().references(() => channels.id, { onDelete: "restrict" }),
+    quantity: integer("quantity").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("sales_order_product_unique").on(t.orderId, t.productId), index("sales_created_idx").on(t.createdAt)],
+);
+
+// Returns never change stock. They are only recorded for reports.
+export const productReturns = pgTable(
+  "product_returns",
+  {
+    id: serial("id").primaryKey(),
+    rmpNumber: varchar("rmp_number", { length: 80 }).notNull().default(""),
+    orderId: varchar("order_id", { length: 80 }).notNull(),
+    productId: integer("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+    channelId: integer("channel_id").notNull().references(() => channels.id, { onDelete: "restrict" }),
+    quantity: integer("quantity").notNull(),
+    kind: varchar("kind", { length: 16 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("returns_order_product_unique").on(t.orderId, t.productId), index("returns_created_idx").on(t.createdAt)],
+);

@@ -1,83 +1,65 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { catalogProducts, marketplaceListings, platformReturns } from "@/db/schema";
+import { fail, isDuplicate, text, whole } from "@/db/stock";
+import { channels, productReturns, products } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
-const TYPES = ["rto", "platform_return"];
-const STATUSES = ["in_transit", "received", "damaged", "claim_filed", "restocked"];
-const fail = (error: string, status = 400) => Response.json({ error }, { status });
-
 export async function GET() {
   try {
-    const returns = await db
+    const rows = await db
       .select({
-        id: platformReturns.id,
-        orderId: platformReturns.orderId,
-        awb: platformReturns.awb,
-        type: platformReturns.type,
-        quantity: platformReturns.quantity,
-        status: platformReturns.status,
-        platform: marketplaceListings.platform,
-        productName: catalogProducts.name,
-        sku: catalogProducts.sku,
+        id: productReturns.id,
+        rmpNumber: productReturns.rmpNumber,
+        orderId: productReturns.orderId,
+        product: products.name,
+        variant: products.variant,
+        channel: channels.name,
+        quantity: productReturns.quantity,
+        kind: productReturns.kind,
+        createdAt: productReturns.createdAt,
       })
-      .from(platformReturns)
-      .innerJoin(marketplaceListings, eq(platformReturns.listingId, marketplaceListings.id))
-      .innerJoin(catalogProducts, eq(marketplaceListings.productId, catalogProducts.id))
-      .orderBy(desc(platformReturns.createdAt));
-    return Response.json({ returns });
+      .from(productReturns)
+      .innerJoin(products, eq(productReturns.productId, products.id))
+      .innerJoin(channels, eq(productReturns.channelId, channels.id))
+      .orderBy(desc(productReturns.createdAt))
+      .limit(2000);
+    return Response.json({ returns: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   } catch (error) {
     console.error(error);
     return fail("Could not load returns.", 500);
   }
 }
 
+// Records a return or cancelled order. Stock is never changed.
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const listingId = Number(body?.listingId);
-    const quantity = Number(body?.quantity);
-    const orderId = String(body?.orderId ?? "").trim();
-    const awb = String(body?.awb ?? "").trim();
-    const type = String(body?.type);
-    if (!Number.isInteger(listingId) || listingId < 1 || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000
-      || !orderId || orderId.length > 80 || awb.length > 80 || !TYPES.includes(type)) {
-      return fail("Check the listing, order ID, type and quantity.");
+    const orderId = text(body?.orderId, 80);
+    const productId = whole(body?.productId);
+    const channelId = whole(body?.channelId);
+    const quantity = whole(body?.quantity);
+    const kind = text(body?.kind, 16);
+    if (!orderId || !Number.isInteger(productId) || !Number.isInteger(channelId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000 || !["return", "cancelled"].includes(kind)) {
+      return fail("Enter the order ID, product, channel, quantity and type.");
     }
-    await db.insert(platformReturns).values({ listingId, quantity, orderId, awb, type });
+    await db.insert(productReturns).values({ rmpNumber: text(body?.rmpNumber, 80), orderId, productId, channelId, quantity, kind });
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
+    if (isDuplicate(error)) return fail("This order and product already have a return recorded.", 409);
     console.error(error);
-    return fail("Could not save. This order may already be logged.", 500);
+    return fail("Could not save the return.", 500);
   }
 }
 
-export async function PATCH(request: Request) {
+export async function DELETE(request: Request) {
   try {
-    const body = await request.json();
-    const id = Number(body?.id);
-    const status = String(body?.status);
-    if (!Number.isInteger(id) || id < 1 || !STATUSES.includes(status)) return fail("Invalid return update.");
-
-    const changed = await db.transaction(async (tx) => {
-      // A restocked return is final, so stock can only be added once.
-      const [row] = await tx
-        .update(platformReturns)
-        .set({ status, updatedAt: new Date() })
-        .where(and(eq(platformReturns.id, id), ne(platformReturns.status, "restocked")))
-        .returning();
-      if (row && status === "restocked") {
-        await tx
-          .update(marketplaceListings)
-          .set({ stock: sql`${marketplaceListings.stock} + ${row.quantity}`, updatedAt: new Date() })
-          .where(eq(marketplaceListings.id, row.listingId));
-      }
-      return Boolean(row);
-    });
-    return changed ? Response.json({ ok: true }) : fail("Return not found or already restocked.", 409);
+    const id = whole(new URL(request.url).searchParams.get("id"));
+    if (!Number.isInteger(id)) return fail("Invalid return.");
+    await db.delete(productReturns).where(eq(productReturns.id, id));
+    return Response.json({ ok: true });
   } catch (error) {
     console.error(error);
-    return fail("Could not update the return.", 500);
+    return fail("Could not delete the return.", 500);
   }
 }
