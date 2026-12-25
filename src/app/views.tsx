@@ -1,8 +1,6 @@
 "use client";
 
-
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-
 
 type Product = { id: number; name: string; variant: string; sku: string; onHand: number };
 type Channel = { id: number; name: string; sold: number; returned: number };
@@ -10,13 +8,12 @@ type Row = { label: string; units: number; n: number };
 type Sale = { id: number; orderId: string; awb: string; productId: number; channelId: number; product: string; variant: string; channel: string; quantity: number; createdAt: string };
 type Return = { id: number; rmpNumber: string; orderId: string; product: string; variant: string; channel: string; quantity: number; kind: string; createdAt: string };
 
-
 const LOW = 5;
+const KIND: Record<string, string> = { rto: "RTO", refund: "Refund", exchange: "Exchange", cancelled: "Cancel", return: "Return" };
 const full = (name: string, variant: string) => (variant ? `${name} · ${variant}` : name);
 const label = (p: { name: string; variant: string; sku: string }) => full(p.name, p.variant) + (p.sku ? ` [${p.sku}]` : "");
 const pickBySku = (list: Product[] | undefined, value: string) => list?.find((p) => p.sku && p.sku === value.trim().toUpperCase());
 const when = (value: string) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
 
 async function call(method: string, url: string, body?: object) {
   try {
@@ -27,7 +24,6 @@ async function call(method: string, url: string, body?: object) {
     return { data: null, error: "Network problem. Try again." };
   }
 }
-
 
 function useLoad<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
@@ -43,7 +39,6 @@ function useLoad<T>(url: string) {
   }, [reload]);
   return { data, error, reload };
 }
-
 
 function Ranking({ title, rows }: { title: string; rows: Row[] }) {
   const max = Math.max(...rows.map((row) => Number(row.units)), 1);
@@ -61,7 +56,6 @@ function Ranking({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
-
 function Panel({ title, note, children }: { title: string; note: string; children: ReactNode }) {
   return (
     <section className="panel returns-panel">
@@ -71,50 +65,9 @@ function Panel({ title, note, children }: { title: string; note: string; childre
   );
 }
 
-
 const Error = ({ text }: { text: string }) => (text ? <div className="form-error" role="alert">{text}</div> : null);
 
-
 type Summary = { soldUnits: number; orders: number; returnedUnits: number; lowStock: number; salesByChannel: Row[]; salesByProduct: Row[]; returnsByChannel: Row[]; returnsByProduct: Row[] };
-
-
-function ExportData() {
-  return (
-    <Panel title="Export data" note="Download every product with its stock, sales and returns, split by channel.">
-      <a className="button button-primary" href="/api/export" download>Download CSV</a>
-    </Panel>
-  );
-}
-
-
-function ResetData() {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-
-  async function reset() {
-    setError("");
-    if (!window.confirm("WARNING: this permanently deletes ALL products, stock, sales, returns and channels.\n\nThis cannot be undone. Continue?")) return;
-    const typed = window.prompt('Type RESET to confirm.');
-    if (typed !== "RESET") return setError(typed === null ? "" : "Reset cancelled. You must type RESET exactly.");
-    setBusy(true);
-    const result = await call("POST", "/api/reset", { confirm: "RESET" });
-    setBusy(false);
-    if (result.error) return setError(result.error);
-    window.location.reload();
-  }
-
-
-  return (
-    <Panel title="Danger zone" note="Delete all data and start fresh. This cannot be undone.">
-      <button type="button" className="button button-secondary" disabled={busy} onClick={() => void reset()}>
-        {busy ? "Resetting…" : "Reset all data"}
-      </button>
-      <Error text={error} />
-    </Panel>
-  );
-}
-
 
 export function Overview() {
   const { data, error } = useLoad<Summary>("/api/overview");
@@ -140,54 +93,82 @@ export function Overview() {
           </div>
         </Panel>
       )}
-      <ExportData />
-      <ResetData />
     </>
   );
 }
 
+type Line = { productId: number; quantity: number };
 
 export function SalesPage() {
   const products = useLoad<{ products: Product[] }>("/api/products");
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
   const sales = useLoad<{ sales: Sale[] }>("/api/sales");
-  const [form, setForm] = useState({ awb: "", orderId: "", productId: "", channelId: "", quantity: "1" });
-  const [skuScan, setSkuScan] = useState("");
+  const [channelId, setChannelId] = useState("");
+  const [awb, setAwb] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [pick, setPick] = useState("");
+  const [sku, setSku] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const awbRef = useRef<HTMLInputElement>(null);
   const orderRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef<HTMLSelectElement>(null);
   const skuRef = useRef<HTMLInputElement>(null);
-  const productRef = useRef<HTMLSelectElement>(null);
-  const channelRef = useRef<HTMLSelectElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
 
+  // The channel stays selected for every order, even after a reload.
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setChannelId(localStorage.getItem("sreevel-channel") ?? "");
+    } catch {}
+  }, []);
 
-  function scanSku() {
-    const found = pickBySku(products.data?.products, skuScan);
-    if (!found) { setError(skuScan.trim() ? "No product with that SKU." : ""); return productRef.current?.focus(); }
-    setError("");
-    setForm((f) => ({ ...f, productId: String(found.id) }));
-    setSkuScan("");
-    (form.channelId ? orderRef.current : channelRef.current)?.focus();
-  }
-
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    const result = await call("POST", "/api/sales", form);
-    setBusy(false);
-    if (result.error) return setError(result.error);
-    setMessage(`Order ${form.orderId} saved. ${result.data.onHand} left in stock.`);
-    setForm({ ...form, awb: "", orderId: "", quantity: "1" });
-    void products.reload();
-    void channels.reload();
-    void sales.reload();
+  function chooseChannel(id: string) {
+    setChannelId(id);
+    try { localStorage.setItem("sreevel-channel", id); } catch {}
     awbRef.current?.focus();
   }
 
+  const list = products.data?.products ?? [];
+  const withLine = (current: Line[], productId: number) =>
+    current.some((l) => l.productId === productId)
+      ? current.map((l) => (l.productId === productId ? { ...l, quantity: l.quantity + 1 } : l))
+      : [...current, { productId, quantity: 1 }];
+
+  // Adding the same product again increases its quantity.
+  function addLine(productId: number) {
+    setLines((current) => withLine(current, productId));
+    setPick("");
+    setSku("");
+    setError("");
+    saveRef.current?.focus();
+  }
+
+  async function save() {
+    if (busy) return;
+    const items = pick ? withLine(lines, Number(pick)) : lines;
+    setMessage("");
+    if (!channelId) return setError("Choose the channel at the top first.");
+    if (!orderId.trim()) { setError("Scan the order ID."); return orderRef.current?.focus(); }
+    if (!items.length) { setError("Add at least one product."); return pickRef.current?.focus(); }
+    setBusy(true);
+    setError("");
+    const result = await call("POST", "/api/sales", { awb, orderId, channelId, items });
+    setBusy(false);
+    if (result.error) return setError(result.error);
+    setMessage(`Order ${orderId} saved: ${items.reduce((sum, l) => sum + l.quantity, 0)} unit(s).`);
+    setAwb("");
+    setOrderId("");
+    setPick("");
+    setSku("");
+    setLines([]);
+    void products.reload();
+    void sales.reload();
+    awbRef.current?.focus();
+  }
 
   async function undo(sale: Sale) {
     if (!window.confirm(`Undo order ${sale.orderId}? ${sale.quantity} unit(s) go back to stock.`)) return;
@@ -197,49 +178,100 @@ export function SalesPage() {
     void sales.reload();
   }
 
-
   return (
-    <Panel title="Record a sale" note="Scan the AWB and order ID, then the product and channel. Stock drops.">
-      <form className="returns-form" onSubmit={(e) => void save(e)}>
-        <label className="fld"><span>AWB number</span><input ref={awbRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.awb}
-          onChange={(e) => setForm({ ...form, awb: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
-        <label className="fld"><span>Order ID</span><input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
-          onChange={(e) => setForm({ ...form, orderId: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); skuRef.current?.focus(); } }} /></label>
-        <label className="fld"><span>SKU</span><input ref={skuRef} maxLength={80} aria-label="SKU" placeholder="Scan SKU (optional)" value={skuScan}
-          onChange={(e) => setSkuScan(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scanSku(); } }} /></label>
-        <label className="fld"><span>Product</span><select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
-          <option value="">Product…</option>
-          {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} left)</option>)}
-        </select></label>
-        <label className="fld"><span>Channel</span><select ref={channelRef} required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
-          <option value="">Channel…</option>
-          {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select></label>
-        <label className="fld"><span>Quantity</span><input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
-        <button className="button button-primary" disabled={busy}>Save sale</button>
-      </form>
-      <Error text={error || products.error || sales.error} />
-      {message && <div className="notice notice-ok">{message}</div>}
-      <div className="table-scroll">
-        <table className="listing-table">
-          <thead><tr><th>Order ID</th><th>AWB</th><th>Product</th><th>Channel</th><th>Qty</th><th>Time</th><th /></tr></thead>
-          <tbody>
-            {sales.data?.sales.map((s) => (
-              <tr key={s.id}>
-                <td>{s.orderId}</td><td>{s.awb || "–"}</td><td>{full(s.product, s.variant)}</td><td>{s.channel}</td><td>{s.quantity}</td><td>{when(s.createdAt)}</td>
-                <td><button className="button button-secondary" type="button" onClick={() => void undo(s)}>Undo</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
+    <>
+      <Panel title="1. Channel" note="Pick once. It stays for every order until you change it.">
+        <div className="toolbar">
+          {channels.data?.channels.map((c) => (
+            <button key={c.id} type="button" aria-pressed={channelId === String(c.id)} className={`chip ${channelId === String(c.id) ? "chip-active" : ""}`} onClick={() => chooseChannel(String(c.id))}>{c.name}</button>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="2. Record order" note="Scan AWB, scan order ID, pick the product (or press Enter and scan the SKU), then Enter to save. Press + for another product.">
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <div className="returns-form">
+            <label className="fld"><span>AWB number</span><input ref={awbRef} autoFocus maxLength={80} value={awb} onChange={(e) => setAwb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
+            <label className="fld"><span>Order ID</span><input ref={orderRef} maxLength={80} value={orderId} onChange={(e) => setOrderId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); pickRef.current?.focus(); } }} /></label>
+            <label className="fld"><span>Product (Enter to skip)</span>
+              <select ref={pickRef} value={pick} onChange={(e) => setPick(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (pick) addLine(Number(pick));
+                  else skuRef.current?.focus();
+                }}>
+                <option value="">Choose product…</option>
+                {list.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} left)</option>)}
+              </select>
+            </label>
+            <label className="fld"><span>or SKU ID</span>
+              <input ref={skuRef} maxLength={80} placeholder="Scan SKU" value={sku} onChange={(e) => setSku(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (!sku.trim()) return void save();
+                  const found = pickBySku(list, sku);
+                  if (found) addLine(found.id);
+                  else { setError(`No product with SKU ${sku}.`); setSku(""); }
+                }} />
+            </label>
+          </div>
+
+          {lines.length > 0 && (
+            <div className="table-scroll">
+              <table className="listing-table">
+                <thead><tr><th>Product in this order</th><th>Qty</th><th /></tr></thead>
+                <tbody>
+                  {lines.map((line) => {
+                    const p = list.find((item) => item.id === line.productId);
+                    return (
+                      <tr key={line.productId}>
+                        <td><strong>{p ? label(p) : line.productId}</strong></td>
+                        <td><input aria-label="Quantity" type="number" min="1" value={line.quantity} onChange={(e) => setLines(lines.map((l) => (l.productId === line.productId ? { ...l, quantity: Number(e.target.value) } : l)))} /></td>
+                        <td className="row-actions"><button type="button" className="button button-secondary" onClick={() => setLines(lines.filter((l) => l.productId !== line.productId))}>Remove</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="toolbar">
+            <button ref={saveRef} className="button button-primary" disabled={busy}
+              onKeyDown={(e) => {
+                // "+" adds another product. Scanning a SKU here also works.
+                if (e.key.length !== 1 || e.key === " " || e.ctrlKey || e.metaKey || e.altKey) return;
+                e.preventDefault();
+                if (e.key === "+") pickRef.current?.focus();
+                else { setSku(e.key); skuRef.current?.focus(); }
+              }}>Save order (Enter)</button>
+            <button type="button" className="button button-secondary" onClick={() => (pick ? addLine(Number(pick)) : pickRef.current?.focus())}>+ Add product</button>
+          </div>
+        </form>
+        <Error text={error || products.error || channels.error || sales.error} />
+        {message && <div className="notice notice-ok">{message}</div>}
+      </Panel>
+
+      <Panel title="Recent orders" note="Undo puts the stock back.">
+        <div className="table-scroll">
+          <table className="listing-table">
+            <thead><tr><th>Order ID</th><th>AWB</th><th>Product</th><th>Channel</th><th>Qty</th><th>Time</th><th /></tr></thead>
+            <tbody>
+              {sales.data?.sales.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.orderId}</td><td>{row.awb || "–"}</td><td>{full(row.product, row.variant)}</td><td>{row.channel}</td><td>{row.quantity}</td><td>{when(row.createdAt)}</td>
+                  <td><button className="button button-secondary" type="button" onClick={() => void undo(row)}>Undo</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </>
   );
 }
-
 
 export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   const products = useLoad<{ products: Product[] }>("/api/products");
@@ -249,7 +281,6 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   const [added, setAdded] = useState(false);
   const [search, setSearch] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
-
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -262,7 +293,6 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
     nameRef.current?.focus();
   }
 
-
   async function saveEdit() {
     if (!edit) return;
     const result = await call("PATCH", "/api/products", edit);
@@ -270,13 +300,11 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
     if (!result.error) { setEdit(null); void products.reload(); }
   }
 
-
   async function remove(p: Product) {
     if (!window.confirm(`Delete ${label(p)}? Its stock entries are deleted too.`)) return;
     setError((await call("DELETE", `/api/products?id=${p.id}`)).error);
     void products.reload();
   }
-
 
   const list = products.data?.products ?? [];
   const text = search.trim().toLowerCase();
@@ -331,7 +359,6 @@ export function ProductsPage({ onGoStock }: { onGoStock: () => void }) {
   );
 }
 
-
 export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   const products = useLoad<{ products: Product[] }>("/api/products");
   const [add, setAdd] = useState({ productId: "", quantity: "", note: "" });
@@ -343,7 +370,6 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   const qtyRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
-
 
   async function addStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -357,20 +383,17 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
     setSkuScan("");
   }
 
-
   function pickRow(p: Product) {
     setAdd({ ...add, productId: String(p.id) });
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     qtyRef.current?.focus();
   }
 
-
   const list = products.data?.products ?? [];
   const text = search.trim().toLowerCase();
   const shown = list.filter((p) => (filter === "all" || (filter === "out" ? p.onHand <= 0 : p.onHand <= LOW)) && (!text || `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text)));
   const low = list.filter((p) => p.onHand > 0 && p.onHand <= LOW).length;
   const out = list.filter((p) => p.onHand <= 0).length;
-
 
   if (products.data && !list.length) {
     return (
@@ -379,7 +402,6 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
       </Panel>
     );
   }
-
 
   return (
     <>
@@ -440,54 +462,77 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
   );
 }
 
+type Item = { productId: number; channelId: number; name: string; channel: string; sold: number; quantity: number; on: boolean };
 
 export function ReturnsPage() {
+  const returns = useLoad<{ returns: Return[] }>("/api/returns");
   const products = useLoad<{ products: Product[] }>("/api/products");
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
-  const returns = useLoad<{ returns: Return[] }>("/api/returns");
-  const [form, setForm] = useState({ rmpNumber: "", orderId: "", productId: "", channelId: "", quantity: "1", kind: "return" });
+  const [code, setCode] = useState("");
+  const [order, setOrder] = useState<{ orderId: string; awb: string; found: boolean } | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [manual, setManual] = useState({ productId: "", channelId: "", quantity: "1" });
+  const [returnAwb, setReturnAwb] = useState("");
+  const [kind, setKind] = useState("");
   const [error, setError] = useState("");
-  const [hint, setHint] = useState("");
-  const orderRef = useRef<HTMLInputElement>(null);
-  const rmpRef = useRef<HTMLInputElement>(null);
-  const productRef = useRef<HTMLSelectElement>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const kindRef = useRef<HTMLSelectElement>(null);
 
-
-  // Scanning the order ID fills product and channel from the recorded sale.
-  async function lookup() {
-    if (!form.orderId.trim()) return;
-    const result = await call("GET", `/api/sales?order=${encodeURIComponent(form.orderId.trim())}`);
-    const found: Sale[] = result.data?.sales ?? [];
-    if (found.length === 1) {
-      setForm((f) => ({ ...f, productId: String(found[0].productId), channelId: String(found[0].channelId), quantity: String(found[0].quantity) }));
-      setHint(`Found: ${full(found[0].product, found[0].variant)} on ${found[0].channel}.`);
-    } else if (found.length > 1) {
-      setForm((f) => ({ ...f, channelId: String(found[0].channelId) }));
-      setHint(`${found.length} products in this order. Choose the returned one.`);
-      productRef.current?.focus();
-    } else setHint("No sale found for this order. Choose the product and channel.");
+  function reset() {
+    setCode("");
+    setOrder(null);
+    setItems([]);
+    setReturnAwb("");
+    setKind("");
+    setManual({ productId: "", channelId: "", quantity: "1" });
+    codeRef.current?.focus();
   }
 
+  // Scanning the AWB or the order ID loads the sale.
+  async function load() {
+    const value = code.trim();
+    if (!value) return;
+    setError("");
+    setMessage("");
+    const result = await call("GET", `/api/sales?code=${encodeURIComponent(value)}`);
+    if (result.error) return setError(result.error);
+    const found: Sale[] = result.data.sales;
+    setOrder({ orderId: found[0]?.orderId ?? value, awb: found[0]?.awb ?? "", found: found.length > 0 });
+    setItems(found.map((row) => ({ productId: row.productId, channelId: row.channelId, name: full(row.product, row.variant), channel: row.channel, sold: row.quantity, quantity: row.quantity, on: true })));
+    setKind("");
+    // Wait for the type list to appear before moving the cursor to it.
+    setTimeout(() => kindRef.current?.focus(), 0);
+  }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const result = await call("POST", "/api/returns", form);
-    setError(result.error);
-    if (result.error) return;
-    setForm({ ...form, rmpNumber: "", orderId: "", productId: "", quantity: "1" });
-    setHint("");
+  async function save() {
+    if (busy || !order) return;
+    const chosen = order.found
+      ? items.filter((item) => item.on)
+      : manual.productId && manual.channelId ? [manual] : [];
+    if (!chosen.length) return setError("Choose the returned product.");
+    if (!kind) { setError("Choose the return type."); return kindRef.current?.focus(); }
+    setBusy(true);
+    setError("");
+    const result = await call("POST", "/api/returns", {
+      orderId: order.orderId,
+      awb: returnAwb.trim() || order.awb,
+      kind,
+      items: chosen.map(({ productId, channelId, quantity }) => ({ productId, channelId, quantity })),
+    });
+    setBusy(false);
+    if (result.error) return setError(result.error);
+    setMessage(`${KIND[kind]} saved for order ${order.orderId}.`);
+    reset();
     void returns.reload();
-    void channels.reload();
-    rmpRef.current?.focus();
   }
-
 
   async function remove(row: Return) {
     if (!window.confirm(`Delete the return for order ${row.orderId}?`)) return;
     setError((await call("DELETE", `/api/returns?id=${row.id}`)).error);
     void returns.reload();
   }
-
 
   const rows = returns.data?.returns ?? [];
   const group = (keyOf: (r: Return) => string): Row[] => {
@@ -500,63 +545,105 @@ export function ReturnsPage() {
     });
     return [...map.values()].sort((a, b) => b.units - a.units);
   };
-
+  const update = (id: number, change: Partial<Item>) => setItems(items.map((item) => (item.productId === id ? { ...item, ...change } : item)));
 
   return (
-    <Panel title="Returns" note="Scan the AWB number and the order ID. Returns do not go back to stock.">
-      <div className="returns-total"><strong>{rows.reduce((sum, r) => sum + r.quantity, 0)}</strong>units returned or cancelled in total</div>
-      <div className="returns-summary">
-        <Ranking title="Returns by channel (highest first)" rows={group((r) => r.channel)} />
-        <Ranking title="Returns by product (highest first)" rows={group((r) => full(r.product, r.variant))} />
-      </div>
-      <form className="returns-form" onSubmit={(e) => void save(e)}>
-        <label className="fld"><span>AWB number</span><input ref={rmpRef} autoFocus maxLength={80} aria-label="AWB number" placeholder="Scan AWB number" value={form.rmpNumber}
-          onChange={(e) => setForm({ ...form, rmpNumber: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
-        <label className="fld"><span>Order ID</span><input ref={orderRef} required maxLength={80} aria-label="Order ID" placeholder="Scan order ID" value={form.orderId}
-          onChange={(e) => setForm({ ...form, orderId: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookup(); } }} /></label>
-        <label className="fld"><span>Product</span><select ref={productRef} required aria-label="Product" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
-          <option value="">Product…</option>
-          {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-        </select></label>
-        <label className="fld"><span>Channel</span><select required aria-label="Channel" value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
-          <option value="">Channel…</option>
-          {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select></label>
-        <label className="fld"><span>Type</span><select aria-label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-          <option value="return">Return</option>
-          <option value="cancelled">Cancelled order</option>
-        </select></label>
-        <label className="fld"><span>Quantity</span><input required type="number" min="1" aria-label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
-        <button className="button button-primary">Save return</button>
-      </form>
-      {hint && <div className="returns-total">{hint}</div>}
-      <Error text={error || returns.error} />
-      <div className="table-scroll">
-        <table className="listing-table">
-          <thead><tr><th>AWB no.</th><th>Order ID</th><th>Product</th><th>Channel</th><th>Qty</th><th>Type</th><th>Time</th><th /></tr></thead>
-          <tbody>
-            {rows.slice(0, 100).map((r) => (
-              <tr key={r.id}>
-                <td>{r.rmpNumber || "–"}</td><td>{r.orderId}</td><td>{full(r.product, r.variant)}</td><td>{r.channel}</td><td>{r.quantity}</td>
-                <td>{r.kind === "cancelled" ? "Cancelled" : "Return"}</td><td>{when(r.createdAt)}</td>
-                <td><button className="button button-secondary" type="button" onClick={() => void remove(r)}>Delete</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
+    <>
+      <Panel title="Record a return" note="Scan the AWB or order ID. Choose the type, then press Enter. Stock is not changed.">
+        <div className="returns-form">
+          <label className="fld"><span>AWB or order ID</span>
+            <input ref={codeRef} autoFocus maxLength={80} value={code} onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void load(); } }} />
+          </label>
+        </div>
+        {order && (
+          <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            <div className="returns-total">
+              {order.found ? <>Order <b>{order.orderId}</b> · AWB {order.awb || "–"} · {items[0]?.channel}</> : <>No sale found for <b>{order.orderId}</b>. It is taken as the order ID; choose the product and channel.</>}
+            </div>
+            {order.found ? (
+              <div className="table-scroll">
+                <table className="listing-table">
+                  <thead><tr><th>Returned?</th><th>Product</th><th>Sold</th><th>Return qty</th></tr></thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <tr key={item.productId}>
+                        <td><input type="checkbox" aria-label={`Return ${item.name}`} checked={item.on} onChange={(e) => update(item.productId, { on: e.target.checked })} /></td>
+                        <td>{item.name}</td><td>{item.sold}</td>
+                        <td><input type="number" min="1" max={item.sold} aria-label="Return quantity" value={item.quantity} onChange={(e) => update(item.productId, { quantity: Number(e.target.value) })} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="returns-form">
+                <label className="fld"><span>Product</span>
+                  <select value={manual.productId} onChange={(e) => setManual({ ...manual, productId: e.target.value })}>
+                    <option value="">Choose…</option>
+                    {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
+                  </select>
+                </label>
+                <label className="fld"><span>Channel</span>
+                  <select value={manual.channelId} onChange={(e) => setManual({ ...manual, channelId: e.target.value })}>
+                    <option value="">Choose…</option>
+                    {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+                <label className="fld"><span>Quantity</span><input type="number" min="1" value={manual.quantity} onChange={(e) => setManual({ ...manual, quantity: e.target.value })} /></label>
+              </div>
+            )}
+            <div className="returns-form">
+              <label className="fld"><span>Return type (press 1 to 4)</span>
+                <select ref={kindRef} value={kind} onChange={(e) => setKind(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }}>
+                  <option value="">Choose type…</option>
+                  <option value="rto">1. RTO</option>
+                  <option value="refund">2. Refund</option>
+                  <option value="exchange">3. Exchange</option>
+                  <option value="cancelled">4. Cancel</option>
+                </select>
+              </label>
+              <label className="fld"><span>Return AWB, if different</span><input maxLength={80} value={returnAwb} onChange={(e) => setReturnAwb(e.target.value)} /></label>
+              <button className="button button-primary" disabled={busy}>Save return (Enter)</button>
+              <button type="button" className="button button-secondary" onClick={reset}>Clear</button>
+            </div>
+          </form>
+        )}
+        <Error text={error || returns.error || products.error || channels.error} />
+        {message && <div className="notice notice-ok">{message}</div>}
+      </Panel>
+
+      <Panel title="Returns report" note="Which channels and products return most.">
+        <div className="returns-total"><strong>{rows.reduce((sum, r) => sum + r.quantity, 0)}</strong>units returned or cancelled</div>
+        <div className="returns-summary">
+          <Ranking title="By type" rows={group((r) => KIND[r.kind] ?? r.kind)} />
+          <Ranking title="By channel" rows={group((r) => r.channel)} />
+          <Ranking title="By product" rows={group((r) => full(r.product, r.variant))} />
+        </div>
+        <div className="table-scroll">
+          <table className="listing-table">
+            <thead><tr><th>AWB</th><th>Order ID</th><th>Product</th><th>Channel</th><th>Qty</th><th>Type</th><th>Time</th><th /></tr></thead>
+            <tbody>
+              {rows.slice(0, 100).map((r) => (
+                <tr key={r.id}>
+                  <td>{r.rmpNumber || "–"}</td><td>{r.orderId}</td><td>{full(r.product, r.variant)}</td><td>{r.channel}</td><td>{r.quantity}</td>
+                  <td>{KIND[r.kind] ?? r.kind}</td><td>{when(r.createdAt)}</td>
+                  <td><button className="button button-secondary" type="button" onClick={() => void remove(r)}>Delete</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+    </>
   );
 }
-
 
 export function ChannelsPage() {
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
-
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -564,7 +651,6 @@ export function ChannelsPage() {
     setError(result.error);
     if (!result.error) { setName(""); void channels.reload(); }
   }
-
 
   return (
     <Panel title="Channels" note="Where you sell. Sold and returned units for each.">
@@ -587,7 +673,6 @@ export function ChannelsPage() {
   );
 }
 
-
 type HistoryEvent = { type: "stock" | "sale" | "return"; at: string; quantity: number; orderId: string; awb: string; channel: string; note: string; kind: string; balance: number | null };
 type History = {
   product: { id: number; name: string; variant: string; sku: string };
@@ -596,10 +681,8 @@ type History = {
   events: HistoryEvent[];
 };
 
-
 const eventName = (e: HistoryEvent) =>
-  e.type === "stock" ? (e.quantity > 0 ? "Stock added" : "Stock corrected") : e.type === "sale" ? "Sold" : e.kind === "cancelled" ? "Cancelled order" : "Returned";
-
+  e.type === "stock" ? (e.quantity > 0 ? "Stock added" : "Stock corrected") : e.type === "sale" ? "Sold" : `Returned (${KIND[e.kind] ?? e.kind})`;
 
 export function HistoryPage() {
   const products = useLoad<{ products: Product[] }>("/api/products");
@@ -608,10 +691,8 @@ export function HistoryPage() {
   const [mode, setMode] = useState<"simple" | "detailed">("simple");
   const [error, setError] = useState("");
 
-
   const text = query.trim().toLowerCase();
   const matches = text ? (products.data?.products ?? []).filter((p) => `${p.name} ${p.variant} ${p.sku}`.toLowerCase().includes(text)).slice(0, 12) : [];
-
 
   async function open(id: number) {
     setError("");
@@ -619,7 +700,6 @@ export function HistoryPage() {
     setError(result.error);
     if (!result.error) { setHistory(result.data); setQuery(""); }
   }
-
 
   return (
     <Panel title="Product history" note="Search by SKU or product name to see everything that happened to it.">

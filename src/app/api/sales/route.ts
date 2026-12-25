@@ -1,13 +1,15 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { fail, isDuplicate, onHandSql, text, whole } from "@/db/stock";
 import { channels, products, sales } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
+class OrderError extends globalThis.Error {}
+
 export async function GET(request: Request) {
   try {
-    const order = text(new URL(request.url).searchParams.get("order"), 80);
+    const code = text(new URL(request.url).searchParams.get("code"), 80);
     const query = db
       .select({
         id: sales.id,
@@ -24,7 +26,7 @@ export async function GET(request: Request) {
       .from(sales)
       .innerJoin(products, eq(sales.productId, products.id))
       .innerJoin(channels, eq(sales.channelId, channels.id));
-    const rows = order ? await query.where(eq(sales.orderId, order)) : await query.orderBy(desc(sales.createdAt)).limit(100);
+    const rows = code ? await query.where(or(eq(sales.orderId, code), eq(sales.awb, code))) : await query.orderBy(desc(sales.createdAt)).limit(100);
     return Response.json({ sales: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   } catch (error) {
     console.error(error);
@@ -32,29 +34,33 @@ export async function GET(request: Request) {
   }
 }
 
-// Record a sale: the quantity leaves the single stock.
+// Record one order with one or more products. All of it saves, or none of it.
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const orderId = text(body?.orderId, 80);
-    const productId = whole(body?.productId);
+    const awb = text(body?.awb, 80);
     const channelId = whole(body?.channelId);
-    const quantity = whole(body?.quantity);
-    if (!orderId || !Number.isInteger(productId) || !Number.isInteger(channelId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) {
-      return fail("Enter the order ID, product, channel and quantity.");
+    const raw: { productId?: unknown; quantity?: unknown }[] = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+    const items = raw.map((item) => ({ productId: whole(item?.productId), quantity: whole(item?.quantity) })).sort((a, b) => a.productId - b.productId);
+    const valid = items.every((i) => Number.isInteger(i.productId) && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 10000);
+    if (!orderId || !Number.isInteger(channelId) || !items.length || !valid) {
+      return fail("Enter the order ID, channel, and at least one product with a quantity.");
     }
-    const result = await db.transaction(async (tx) => {
-      const [product] = await tx.select({ id: products.id, onHand: onHandSql(products.id) }).from(products).where(eq(products.id, productId)).for("update");
-      if (!product) return { error: "Product not found.", status: 404 };
-      if (product.onHand < quantity) return { error: `Only ${product.onHand} in stock.`, status: 409 };
-      await tx.insert(sales).values({ orderId, awb: text(body?.awb, 80), productId, channelId, quantity });
-      return { onHand: product.onHand - quantity };
+    await db.transaction(async (tx) => {
+      for (const item of items) {
+        const [product] = await tx.select({ name: products.name, variant: products.variant, onHand: onHandSql(products.id) }).from(products).where(eq(products.id, item.productId)).for("update");
+        if (!product) throw new OrderError("Product not found.");
+        if (product.onHand < item.quantity) throw new OrderError(`Only ${product.onHand} in stock for ${product.name} ${product.variant}.`);
+        await tx.insert(sales).values({ orderId, awb, channelId, ...item });
+      }
     });
-    return "error" in result ? fail(result.error as string, result.status) : Response.json(result, { status: 201 });
+    return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
-    if (isDuplicate(error)) return fail("This order and product are already recorded.", 409);
+    if (error instanceof OrderError) return fail(error.message, 409);
+    if (isDuplicate(error)) return fail("This order already has that product recorded.", 409);
     console.error(error);
-    return fail("Could not save the sale.", 500);
+    return fail("Could not save the order.", 500);
   }
 }
 

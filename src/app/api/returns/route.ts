@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { fail, isDuplicate, text, whole } from "@/db/stock";
-import { channels, productReturns, products } from "@/db/schema";
+import { channels, productReturns, products, sales } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -31,22 +31,28 @@ export async function GET() {
   }
 }
 
-// Records a return or cancelled order. Stock is never changed.
+// Records a return for one or more products of an order. Stock is never changed.
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const orderId = text(body?.orderId, 80);
-    const productId = whole(body?.productId);
-    const channelId = whole(body?.channelId);
-    const quantity = whole(body?.quantity);
+    const rmpNumber = text(body?.awb, 80);
     const kind = text(body?.kind, 16);
-    if (!orderId || !Number.isInteger(productId) || !Number.isInteger(channelId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000 || !["return", "cancelled"].includes(kind)) {
-      return fail("Enter the order ID, product, channel, quantity and type.");
+    const raw: { productId?: unknown; channelId?: unknown; quantity?: unknown }[] = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+    const items = raw.map((item) => ({ productId: whole(item?.productId), channelId: whole(item?.channelId), quantity: whole(item?.quantity) }));
+    const valid = items.every((i) => Number.isInteger(i.productId) && Number.isInteger(i.channelId) && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 10000);
+    if (!orderId || !items.length || !valid || !["rto", "refund", "exchange", "cancelled"].includes(kind)) {
+      return fail("Check the products, quantities and return type.");
     }
-    await db.insert(productReturns).values({ rmpNumber: text(body?.rmpNumber, 80), orderId, productId, channelId, quantity, kind });
+    const sold = await db.select({ productId: sales.productId, quantity: sales.quantity }).from(sales).where(eq(sales.orderId, orderId));
+    if (items.some((i) => sold.some((row) => row.productId === i.productId && i.quantity > row.quantity))) {
+      return fail("Return quantity is more than the quantity sold.");
+    }
+    // One statement, so either every product is saved or none.
+    await db.insert(productReturns).values(items.map((item) => ({ ...item, orderId, rmpNumber, kind })));
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
-    if (isDuplicate(error)) return fail("This order and product already have a return recorded.", 409);
+    if (isDuplicate(error)) return fail("A return is already recorded for this order and product.", 409);
     console.error(error);
     return fail("Could not save the return.", 500);
   }
