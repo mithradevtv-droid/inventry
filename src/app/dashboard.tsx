@@ -93,19 +93,27 @@ function Icon({
 
 
 function Brand({ name }: { name: string }) {
-  const [logoOk, setLogoOk] = useState(true);
+  const [logo, setLogo] = useState("");
+
+  useEffect(() => {
+    fetch("/api/logo", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => data && setLogo(data.logo))
+      .catch(() => {});
+    const update = (event: Event) => setLogo((event as CustomEvent<string>).detail);
+    window.addEventListener("logo-changed", update);
+    return () => window.removeEventListener("logo-changed", update);
+  }, []);
+
   return (
     <>
-      {logoOk ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="brand-logo" src="/logo.png" alt="Logo" onError={() => setLogoOk(false)} />
-      ) : (
-        <span className="brand-mark"><span /><span /><span /><span /></span>
-      )}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="brand-logo" src={logo || "/logo.png"} alt="Store logo" />
       <span className="brand-wordmark">{name}</span>
     </>
   );
 }
+
 
 function ThemeSelect() {
   const [theme, setTheme] = useState("system");

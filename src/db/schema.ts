@@ -73,6 +73,7 @@ export const accounts = pgTable("accounts", {
   name: varchar("name", { length: 80 }).notNull().default(""),
   storeName: varchar("store_name", { length: 120 }).notNull().default(""),
   phone: varchar("phone", { length: 20 }).notNull().default(""),
+  logo: text("logo").notNull().default(""),
   status: varchar("status", { length: 12 }).notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

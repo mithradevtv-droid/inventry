@@ -718,6 +718,8 @@ export function ProfilePage({ profile, onSaved }: { profile: Profile; onSaved: (
   const [form, setForm] = useState(profile);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const current = useLoad<{ logo: string }>("/api/logo");
+  const [logoMessage, setLogoMessage] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -727,6 +729,22 @@ export function ProfilePage({ profile, onSaved }: { profile: Profile; onSaved: (
     if (!result.error) onSaved(form);
   }
 
+  async function addLogo(file: File | undefined) {
+    if (!file) return;
+    setLogoMessage("Uploading…");
+    try {
+      const logo = await shrink(file);
+      const result = await call("PUT", "/api/logo", { logo });
+      if (result.error) return setLogoMessage(result.error);
+      await current.reload();
+      // Tells the top-left logo to update.
+      window.dispatchEvent(new CustomEvent("logo-changed", { detail: logo }));
+      setLogoMessage("Logo saved.");
+    } catch {
+      setLogoMessage("That file is not an image.");
+    }
+  }
+
   async function logout() {
     await call("DELETE", "/api/auth");
     window.location.assign("/login");
@@ -734,6 +752,15 @@ export function ProfilePage({ profile, onSaved }: { profile: Profile; onSaved: (
 
   return (
     <Panel title="Profile" note="Your basic details.">
+      <div className="toolbar">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="brand-logo" style={{ width: 64, height: 64 }} src={current.data?.logo || "/logo.png"} alt="Store logo" />
+        <label className="button button-secondary">
+          Add logo
+          <input type="file" accept="image/*" className="sr-only" onChange={(e) => { void addLogo(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        <span>{logoMessage || current.error}</span>
+      </div>
       <form className="returns-form" onSubmit={(e) => void save(e)}>
         <label className="fld"><span>Your name</span><input required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
         <label className="fld"><span>Store name</span><input maxLength={120} value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} /></label>
