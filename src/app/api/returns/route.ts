@@ -1,11 +1,14 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
+import { denied, owner } from "@/db/account";
 import { fail, isDuplicate, text, whole } from "@/db/stock";
 import { channels, productReturns, products, sales } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const rows = await db
       .select({
@@ -22,6 +25,7 @@ export async function GET() {
       .from(productReturns)
       .innerJoin(products, eq(productReturns.productId, products.id))
       .innerJoin(channels, eq(productReturns.channelId, channels.id))
+      .where(eq(productReturns.ownerId, ownerId))
       .orderBy(desc(productReturns.createdAt))
       .limit(2000);
     return Response.json({ returns: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
@@ -33,6 +37,8 @@ export async function GET() {
 
 // Records a return for one or more products of an order. Stock is never changed.
 export async function POST(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const body = await request.json();
     const orderId = text(body?.orderId, 80);
@@ -44,12 +50,32 @@ export async function POST(request: Request) {
     if (!orderId || !items.length || !valid || !["rto", "refund", "exchange", "cancelled"].includes(kind)) {
       return fail("Check the products, quantities and return type.");
     }
-    const sold = await db.select({ productId: sales.productId, quantity: sales.quantity }).from(sales).where(eq(sales.orderId, orderId));
+
+    // The products and channels must belong to this user.
+    const productIds = [...new Set(items.map((i) => i.productId))];
+    const channelIds = [...new Set(items.map((i) => i.channelId))];
+    const ownProducts = await db
+      .select({ id: products.id })
+      .from(products)
+      .where(and(eq(products.ownerId, ownerId), inArray(products.id, productIds)));
+    const ownChannels = await db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(and(eq(channels.ownerId, ownerId), inArray(channels.id, channelIds)));
+    if (ownProducts.length !== productIds.length || ownChannels.length !== channelIds.length) {
+      return fail("Unknown product or channel.");
+    }
+
+    const sold = await db
+      .select({ productId: sales.productId, quantity: sales.quantity })
+      .from(sales)
+      .where(and(eq(sales.ownerId, ownerId), eq(sales.orderId, orderId)));
     if (items.some((i) => sold.some((row) => row.productId === i.productId && i.quantity > row.quantity))) {
       return fail("Return quantity is more than the quantity sold.");
     }
+
     // One statement, so either every product is saved or none.
-    await db.insert(productReturns).values(items.map((item) => ({ ...item, orderId, rmpNumber, kind })));
+    await db.insert(productReturns).values(items.map((item) => ({ ...item, ownerId, orderId, rmpNumber, kind })));
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (isDuplicate(error)) return fail("A return is already recorded for this order and product.", 409);
@@ -59,10 +85,12 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const id = whole(new URL(request.url).searchParams.get("id"));
     if (!Number.isInteger(id)) return fail("Invalid return.");
-    await db.delete(productReturns).where(eq(productReturns.id, id));
+    await db.delete(productReturns).where(and(eq(productReturns.id, id), eq(productReturns.ownerId, ownerId)));
     return Response.json({ ok: true });
   } catch (error) {
     console.error(error);
