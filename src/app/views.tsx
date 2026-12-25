@@ -41,14 +41,25 @@ function useLoad<T>(url: string) {
   return { data, error, reload };
 }
 
-function Ranking({ title, rows }: { title: string; rows: Row[] }) {
-  const max = Math.max(...rows.map((row) => Number(row.units)), 1);
+// Shows a channel's small logo next to its name.
+function useChannelTag() {
+  const { data } = useLoad<{ channels: Channel[] }>("/api/channels");
+  return (name: string) => (
+    <>
+      <ChannelLogo channel={{ name, logo: data?.channels.find((c) => c.name === name)?.logo ?? "" }} />
+      {name}
+    </>
+  );
+}
+
+function Ranking({ title, rows, render }: { title: string; rows: Row[]; render?: (label: string) => ReactNode }) {
+    const max = Math.max(...rows.map((row) => Number(row.units)), 1);
   return (
     <div>
       <h3>{title}</h3>
       {rows.length ? rows.map((row) => (
         <div className="rank-row" key={row.label}>
-          <span>{row.label}<br /><small>{row.n} order{row.n === 1 ? "" : "s"}</small></span>
+          <span>{render ? render(row.label) : row.label}<br /><small>{row.n} order{row.n === 1 ? "" : "s"}</small></span>
           <strong>{row.units} units</strong>
           <div className="rank-bar"><span style={{ width: `${(Number(row.units) / max) * 100}%` }} /></div>
         </div>
@@ -71,6 +82,7 @@ const Error = ({ text }: { text: string }) => (text ? <div className="form-error
 type Summary = { soldUnits: number; orders: number; returnedUnits: number; lowStock: number; salesByChannel: Row[]; salesByProduct: Row[]; returnsByChannel: Row[]; returnsByProduct: Row[] };
 
 export function Overview() {
+  const tag = useChannelTag();
   const { data, error } = useLoad<Summary>("/api/overview");
   const cards: [string, number | string][] = data ? [["Units sold (30 days)", data.soldUnits], ["Orders (30 days)", data.orders], ["Units returned (30 days)", data.returnedUnits], ["Low or out of stock", data.lowStock]] : [];
   return (
@@ -87,9 +99,9 @@ export function Overview() {
       {data && (
         <Panel title="Last 30 days" note="Sales and returns by channel and product.">
           <div className="returns-summary">
-            <Ranking title="Sold by channel" rows={data.salesByChannel} />
+            <Ranking title="Sold by channel" rows={data.salesByChannel} render={tag} />
             <Ranking title="Top selling products" rows={data.salesByProduct} />
-            <Ranking title="Returns by channel" rows={data.returnsByChannel} />
+            <Ranking title="Returns by channel" rows={data.returnsByChannel} render={tag} />
             <Ranking title="Most returned products" rows={data.returnsByProduct} />
           </div>
         </Panel>
@@ -101,6 +113,7 @@ export function Overview() {
 type Line = { productId: number; quantity: number };
 
 export function SalesPage() {
+  const tag = useChannelTag();
   const products = useLoad<{ products: Product[] }>("/api/products");
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
   const sales = useLoad<{ sales: Sale[] }>("/api/sales");
@@ -262,7 +275,7 @@ export function SalesPage() {
             <tbody>
               {sales.data?.sales.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.orderId}</td><td>{row.awb || "–"}</td><td>{full(row.product, row.variant)}</td><td>{row.channel}</td><td>{row.quantity}</td><td>{when(row.createdAt)}</td>
+                  <td>{row.orderId}</td><td>{row.awb || "–"}</td><td>{full(row.product, row.variant)}</td><td>{tag(row.channel)}</td><td>{row.quantity}</td><td>{when(row.createdAt)}</td>
                   <td><button className="button button-secondary" type="button" onClick={() => void undo(row)}>Undo</button></td>
                 </tr>
               ))}
@@ -466,6 +479,7 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
 type Item = { productId: number; channelId: number; name: string; channel: string; sold: number; quantity: number; on: boolean };
 
 export function ReturnsPage() {
+  const tag = useChannelTag();
   const returns = useLoad<{ returns: Return[] }>("/api/returns");
   const products = useLoad<{ products: Product[] }>("/api/products");
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
@@ -560,7 +574,7 @@ export function ReturnsPage() {
         {order && (
           <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
             <div className="returns-total">
-              {order.found ? <>Order <b>{order.orderId}</b> · AWB {order.awb || "–"} · {items[0]?.channel}</> : <>No sale found for <b>{order.orderId}</b>. It is taken as the order ID; choose the product and channel.</>}
+              {order.found ? <>Order <b>{order.orderId}</b> · AWB {order.awb || "–"} · {items[0] && tag(items[0].channel)}</> : <>No sale found for <b>{order.orderId}</b>. It is taken as the order ID; choose the product and channel.</>}
             </div>
             {order.found ? (
               <div className="table-scroll">
@@ -619,7 +633,7 @@ export function ReturnsPage() {
         <div className="returns-total"><strong>{rows.reduce((sum, r) => sum + r.quantity, 0)}</strong>units returned or cancelled</div>
         <div className="returns-summary">
           <Ranking title="By type" rows={group((r) => KIND[r.kind] ?? r.kind)} />
-          <Ranking title="By channel" rows={group((r) => r.channel)} />
+          <Ranking title="By channel" rows={group((r) => r.channel)} render={tag} />
           <Ranking title="By product" rows={group((r) => full(r.product, r.variant))} />
         </div>
         <div className="table-scroll">
@@ -628,7 +642,7 @@ export function ReturnsPage() {
             <tbody>
               {rows.slice(0, 100).map((r) => (
                 <tr key={r.id}>
-                  <td>{r.rmpNumber || "–"}</td><td>{r.orderId}</td><td>{full(r.product, r.variant)}</td><td>{r.channel}</td><td>{r.quantity}</td>
+                  <td>{r.rmpNumber || "–"}</td><td>{r.orderId}</td><td>{full(r.product, r.variant)}</td><td>{tag(r.channel)}</td><td>{r.quantity}</td>
                   <td>{KIND[r.kind] ?? r.kind}</td><td>{when(r.createdAt)}</td>
                   <td><button className="button button-secondary" type="button" onClick={() => void remove(r)}>Delete</button></td>
                 </tr>
@@ -786,6 +800,7 @@ const eventName = (e: HistoryEvent) =>
   e.type === "stock" ? (e.quantity > 0 ? "Stock added" : "Stock corrected") : e.type === "sale" ? "Sold" : `Returned (${KIND[e.kind] ?? e.kind})`;
 
 export function HistoryPage() {
+  const tag = useChannelTag();
   const products = useLoad<{ products: Product[] }>("/api/products");
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<History | null>(null);
@@ -839,7 +854,7 @@ export function HistoryPage() {
                 <table className="listing-table">
                   <thead><tr><th>Channel</th><th>Sold</th><th>Returned</th></tr></thead>
                   <tbody>
-                    {history.channels.length ? history.channels.map((c) => <tr key={c.name}><td>{c.name}</td><td>{c.sold}</td><td>{c.returned}</td></tr>) : <tr><td colSpan={3}>No sales yet.</td></tr>}
+                    {history.channels.length ? history.channels.map((c) => <tr key={c.name}><td>{tag(c.name)}</td><td>{c.sold}</td><td>{c.returned}</td></tr>) : <tr><td colSpan={3}>No sales yet.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -853,7 +868,7 @@ export function HistoryPage() {
                     <tr key={i}>
                       <td>{when(e.at)}</td><td>{eventName(e)}</td>
                       <td>{e.type === "stock" ? (e.quantity > 0 ? `+${e.quantity}` : e.quantity) : e.type === "sale" ? `-${e.quantity}` : e.quantity}</td>
-                      <td>{e.orderId || "–"}</td><td>{e.awb || "–"}</td><td>{e.channel || "–"}</td>
+                      <td>{e.orderId || "–"}</td><td>{e.awb || "–"}</td><td>{e.channel ? tag(e.channel) : "–"}</td>
                       <td>{e.type === "return" ? "Not added to stock" : e.note || "–"}</td>
                       <td>{e.balance ?? "–"}</td>
                     </tr>
