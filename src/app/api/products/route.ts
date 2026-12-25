@@ -1,15 +1,19 @@
-import { asc, eq } from "drizzle-orm";
+import { denied, owner } from "@/db/account";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { onHandSql, fail, isDuplicate, text, whole } from "@/db/stock";
 import { products, stockEntries } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const rows = await db
       .select({ id: products.id, name: products.name, variant: products.variant, sku: products.sku, onHand: onHandSql(products.id) })
       .from(products)
+      .where(eq(products.ownerId, ownerId))
       .orderBy(asc(products.name), asc(products.variant));
     return Response.json({ products: rows });
   } catch (error) {
@@ -19,6 +23,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const body = await request.json();
     const name = text(body?.name, 180);
@@ -29,7 +35,7 @@ export async function POST(request: Request) {
       return fail("Enter a product name and a valid opening stock.");
     }
     await db.transaction(async (tx) => {
-      const [created] = await tx.insert(products).values({ name, variant, sku }).returning({ id: products.id });
+      const [created] = await tx.insert(products).values({ ownerId, name, variant, sku }).returning({ id: products.id });
       if (opening > 0) await tx.insert(stockEntries).values({ productId: created.id, quantity: opening, note: "Opening stock" });
     });
     return Response.json({ ok: true }, { status: 201 });
@@ -41,12 +47,14 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const body = await request.json();
     const id = whole(body?.id);
     const name = text(body?.name, 180);
     if (!Number.isInteger(id) || !name) return fail("Enter a product name.");
-    await db.update(products).set({ name, variant: text(body?.variant, 60), sku: text(body?.sku, 80).toUpperCase() }).where(eq(products.id, id));
+    await db.update(products).set({ name, variant: text(body?.variant, 60), sku: text(body?.sku, 80).toUpperCase() }).where(and(eq(products.id, id), eq(products.ownerId, ownerId)));
     return Response.json({ ok: true });
   } catch (error) {
     if (isDuplicate(error)) return fail("That product, variant or SKU already exists.", 409);
@@ -57,10 +65,12 @@ export async function PATCH(request: Request) {
 
 // Only products with no sales or returns can be deleted. Their stock entries go with them.
 export async function DELETE(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const id = whole(new URL(request.url).searchParams.get("id"));
     if (!Number.isInteger(id)) return fail("Invalid product.");
-    await db.delete(products).where(eq(products.id, id));
+    await db.delete(products).where(and(eq(products.id, id), eq(products.ownerId, ownerId)));
     return Response.json({ ok: true });
   } catch (error) {
     const code = (error as { cause?: { code?: string } })?.cause?.code;

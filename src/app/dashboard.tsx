@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ChannelsPage, HistoryPage, Overview, ProductsPage, ReturnsPage, SalesPage, StockPage } from "./views";
+import { ChannelsPage, HistoryPage, Overview, ProductsPage, ProfilePage, type Profile, ReturnsPage, SalesPage, StockPage, UsersPage } from "./views";
 
-type View = "overview" | "history" | "sales" | "products" | "stock" | "returns" | "channels";
+type View = "users" | "profile" | "overview" | "history" | "sales" | "products" | "stock" | "returns" | "channels";
 
 type IconName =
   | "grid"
@@ -92,17 +92,17 @@ function Icon({
 }
 
 
-function Brand() {
+function Brand({ name }: { name: string }) {
   const [logoOk, setLogoOk] = useState(true);
   return (
     <>
       {logoOk ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="brand-logo" src="/logo.png" alt="Sreevel logo" onError={() => setLogoOk(false)} />
+        <img className="brand-logo" src="/logo.png" alt="Logo" onError={() => setLogoOk(false)} />
       ) : (
         <span className="brand-mark"><span /><span /><span /><span /></span>
       )}
-      <span className="brand-wordmark">sreevel<span>.</span></span>
+      <span className="brand-wordmark">{name}</span>
     </>
   );
 }
@@ -143,6 +143,8 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 ];
 
 const META: Record<View, { title: string; description: string }> = {
+  users: { title: "Users", description: "Approve new accounts." },
+  profile: { title: "Profile", description: "Your basic details and log out." },
   overview: { title: "Welcome back, Sreevel", description: "The last 30 days at a glance." },
   history: { title: "Product history", description: "Search a SKU or name to see its full history." },
   sales: { title: "Sales", description: "Scan an order and the stock drops." },
@@ -154,34 +156,75 @@ const META: Record<View, { title: string; description: string }> = {
 
 export default function Dashboard() {
   const [view, setView] = useState<View>("overview");
-  const meta = META[view];
+  const [menu, setMenu] = useState(false);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [account, setAccount] = useState<{ userId: string; status: string; admin: boolean } | null>(null);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    fetch("/api/me", { cache: "no-store" })
+      .then(async (response) => {
+        if (response.status === 401) return window.location.assign("/login");
+        const data = await response.json();
+        if (!response.ok) return setLoadError(data.error);
+        setProfile(data.account);
+        setAccount({ userId: data.account.userId, status: data.account.status, admin: data.admin });
+      })
+      .catch(() => setLoadError("Network problem. Reload the page."));
+  }, []);
+  const name = profile?.name || "there";
+  const meta = view === "overview" ? { ...META.overview, title: `Welcome back, ${name}` } : META[view];
+  // On phones the menu closes after choosing a page.
+  function go(next: View) {
+    setView(next);
+    if (window.innerWidth <= 720) setMenu(false);
+  }
+  async function logout() {
+    await fetch("/api/auth", { method: "DELETE" });
+    window.location.assign("/login");
+  }
+  if (!account || account.status !== "approved") {
+    return (
+      <main className="login-screen">
+        <div className="login-card">
+          <h1>{!account ? (loadError ? "Problem" : "Loading…") : account.status === "pending" ? "Waiting for approval" : "Access not allowed"}</h1>
+          {(loadError || account) && <p>{loadError || (account?.status === "pending" ? "The admin will check your account. Reload after approval." : "Contact the admin.")}</p>}
+          <button type="button" className="button button-secondary" onClick={() => void logout()}>Log out</button>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${menu ? "menu-toggled" : ""}`}>
+      <button type="button" className="menu-scrim" aria-label="Close menu" onClick={() => setMenu(false)} />
       <aside className="sidebar">
-        <div className="sidebar-brand"><Brand /></div>
+        <div className="sidebar-brand"><Brand name={profile?.storeName || "Inventory"} /></div>
         <nav className="sidebar-nav" aria-label="Workspace navigation">
           <p className="nav-section-label">WORKSPACE</p>
-          {NAV.map((item) => (
-            <button key={item.view} type="button" className={`nav-item ${view === item.view ? "nav-item-active" : ""}`} aria-current={view === item.view ? "page" : undefined} onClick={() => setView(item.view)}>
+          {[...NAV, ...(account?.admin ? [{ view: "users" as View, label: "Users", icon: "store" as IconName }] : [])].map((item) => (
+            <button key={item.view} type="button" className={`nav-item ${view === item.view ? "nav-item-active" : ""}`} aria-current={view === item.view ? "page" : undefined} onClick={() => go(item.view)}>
               <Icon name={item.icon} size={18} /><span>{item.label}</span>
             </button>
           ))}
         </nav>
         <div className="sidebar-spacer" />
         <ThemeSelect />
-        <div className="profile-card">
-          <span className="profile-avatar">S</span>
-          <span className="profile-copy"><strong>Sreevel</strong><span>Store owner</span></span>
-        </div>
+        <button type="button" className="profile-card profile-button" onClick={() => go("profile")}>
+          <span className="profile-avatar">{name.slice(0, 1).toUpperCase()}</span>
+          <span className="profile-copy"><strong>{name}</strong><span>Edit profile</span></span>
+        </button>
       </aside>
       <main className="dashboard-main">
         <header className="page-header">
+          <button type="button" className="menu-button" aria-label="Show or hide menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
           <div className="page-heading">
             <div className="breadcrumb"><span>YOUR WORKSPACE</span><span className="breadcrumb-divider">/</span><strong>{view.toUpperCase()}</strong></div>
             <h1>{meta.title}</h1>
             <p>{meta.description}</p>
           </div>
         </header>
+        {view === "profile" && (profile ? <ProfilePage profile={profile} onSaved={setProfile} /> : null)}
+        {view === "users" && account.admin && <UsersPage myId={account.userId} />}
         {view === "overview" && <Overview />}
         {view === "history" && <HistoryPage />}
         {view === "sales" && <SalesPage />}

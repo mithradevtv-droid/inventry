@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 type Product = { id: number; name: string; variant: string; sku: string; onHand: number };
-type Channel = { id: number; name: string; sold: number; returned: number };
+type Channel = { id: number; name: string; logo: string; sold: number; returned: number };
 type Row = { label: string; units: number; n: number };
 type Sale = { id: number; orderId: string; awb: string; productId: number; channelId: number; product: string; variant: string; channel: string; quantity: number; createdAt: string };
 type Return = { id: number; rmpNumber: string; orderId: string; product: string; variant: string; channel: string; quantity: number; kind: string; createdAt: string };
@@ -18,6 +18,7 @@ const when = (value: string) => new Date(value).toLocaleString("en-IN", { day: "
 async function call(method: string, url: string, body?: object) {
   try {
     const response = await fetch(url, { method, cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    if (response.status === 401) window.location.assign("/login");
     const data = await response.json();
     return response.ok ? { data, error: "" } : { data: null, error: String(data.error ?? "Request failed.") };
   } catch {
@@ -183,7 +184,7 @@ export function SalesPage() {
       <Panel title="1. Channel" note="Pick once. It stays for every order until you change it.">
         <div className="toolbar">
           {channels.data?.channels.map((c) => (
-            <button key={c.id} type="button" aria-pressed={channelId === String(c.id)} className={`chip ${channelId === String(c.id) ? "chip-active" : ""}`} onClick={() => chooseChannel(String(c.id))}>{c.name}</button>
+            <button key={c.id} type="button" aria-pressed={channelId === String(c.id)} className={`chip ${channelId === String(c.id) ? "chip-active" : ""}`} onClick={() => chooseChannel(String(c.id))}><ChannelLogo channel={c} /> {c.name}</button>
           ))}
         </div>
       </Panel>
@@ -640,35 +641,108 @@ export function ReturnsPage() {
   );
 }
 
+function ChannelLogo({ channel }: { channel: { name: string; logo: string } }) {
+  return channel.logo
+    // eslint-disable-next-line @next/next/no-img-element
+    ? <img className="channel-logo" src={channel.logo} alt="" />
+    : <span className="channel-logo">{channel.name.slice(0, 1).toUpperCase()}</span>;
+}
+
+// Shrinks any picture to at most 96 px so it is small enough to store.
+async function shrink(file: File) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 96 / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
+const NEW_CHANNEL = { id: 0, name: "", logo: "" };
+
 export function ChannelsPage() {
   const channels = useLoad<{ channels: Channel[] }>("/api/channels");
-  const [name, setName] = useState("");
+  const [form, setForm] = useState(NEW_CHANNEL);
   const [error, setError] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  async function add(event: FormEvent<HTMLFormElement>) {
+  async function pickLogo(file: File | undefined) {
+    if (!file) return;
+    try {
+      const logo = await shrink(file);
+      setForm((f) => ({ ...f, logo }));
+      setError("");
+    } catch {
+      setError("That file is not an image.");
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = await call("POST", "/api/channels", { name });
+    const result = await call(form.id ? "PATCH" : "POST", "/api/channels", form);
     setError(result.error);
-    if (!result.error) { setName(""); void channels.reload(); }
+    if (!result.error) { setForm(NEW_CHANNEL); void channels.reload(); }
   }
 
   return (
-    <Panel title="Channels" note="Where you sell. Sold and returned units for each.">
-      <form className="returns-form" onSubmit={(e) => void add(e)}>
-        <label className="fld"><span>New channel</span><input required minLength={2} maxLength={40} aria-label="New channel" placeholder="New channel name, e.g. Ajio" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <button className="button button-primary">Create channel</button>
+    <Panel title="Channels" note="Where you sell. Add a logo, or edit a channel.">
+      <form className="returns-form" onSubmit={(e) => void save(e)}>
+        <label className="fld"><span>{form.id ? "Edit channel name" : "New channel name"}</span><input ref={nameRef} required minLength={2} maxLength={40} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="fld"><span>Logo (optional)</span><input type="file" accept="image/*" onChange={(e) => { void pickLogo(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        {form.logo && <div><ChannelLogo channel={form} /> <button type="button" className="button button-secondary" onClick={() => setForm({ ...form, logo: "" })}>Remove logo</button></div>}
+        <button className="button button-primary">{form.id ? "Save changes" : "Create channel"}</button>
+        {form.id > 0 && <button type="button" className="button button-secondary" onClick={() => setForm(NEW_CHANNEL)}>Cancel</button>}
       </form>
       <Error text={error || channels.error} />
       <div className="table-scroll">
         <table className="listing-table">
-          <thead><tr><th>Channel</th><th>Units sold</th><th>Units returned</th><th>Return rate</th></tr></thead>
+          <thead><tr><th>Channel</th><th>Units sold</th><th>Units returned</th><th>Return rate</th><th /></tr></thead>
           <tbody>
             {channels.data?.channels.map((c) => (
-              <tr key={c.id}><td>{c.name}</td><td>{c.sold}</td><td>{c.returned}</td><td>{c.sold ? `${Math.round((c.returned / c.sold) * 100)}%` : "–"}</td></tr>
+              <tr key={c.id}>
+                <td><ChannelLogo channel={c} /> <strong>{c.name}</strong></td><td>{c.sold}</td><td>{c.returned}</td><td>{c.sold ? `${Math.round((c.returned / c.sold) * 100)}%` : "–"}</td>
+                <td className="row-actions"><button type="button" className="button button-secondary" onClick={() => { setForm({ id: c.id, name: c.name, logo: c.logo }); nameRef.current?.focus(); }}>Edit</button></td>
+              </tr>
             ))}
           </tbody>
         </table>
       </div>
+    </Panel>
+  );
+}
+
+export type Profile = { name: string; storeName: string; phone: string };
+
+export function ProfilePage({ profile, onSaved }: { profile: Profile; onSaved: (value: Profile) => void }) {
+  const [form, setForm] = useState(profile);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = await call("PUT", "/api/me", form);
+    setError(result.error);
+    setSaved(!result.error);
+    if (!result.error) onSaved(form);
+  }
+
+  async function logout() {
+    await call("DELETE", "/api/auth");
+    window.location.assign("/login");
+  }
+
+  return (
+    <Panel title="Profile" note="Your basic details.">
+      <form className="returns-form" onSubmit={(e) => void save(e)}>
+        <label className="fld"><span>Your name</span><input required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="fld"><span>Store name</span><input maxLength={120} value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} /></label>
+        <label className="fld"><span>Phone</span><input type="tel" maxLength={20} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
+        <button className="button button-primary">Save</button>
+      </form>
+      <Error text={error} />
+      {saved && <div className="notice notice-ok">Profile saved.</div>}
+      <div className="toolbar"><button type="button" className="button button-secondary" onClick={() => void logout()}>Log out</button></div>
     </Panel>
   );
 }
@@ -763,6 +837,41 @@ export function HistoryPage() {
           )}
         </>
       )}
+    </Panel>
+  );
+}
+
+type User = { userId: string; email: string; name: string; storeName: string; phone: string; status: string };
+
+export function UsersPage({ myId }: { myId: string }) {
+  const users = useLoad<{ users: User[] }>("/api/admin/users");
+  const [error, setError] = useState("");
+
+  async function set(userId: string, status: string) {
+    setError((await call("PATCH", "/api/admin/users", { userId, status })).error);
+    void users.reload();
+  }
+
+  return (
+    <Panel title="Users" note="Check who signed up, then approve or reject.">
+      <Error text={error || users.error} />
+      <div className="table-scroll">
+        <table className="listing-table">
+          <thead><tr><th>Name</th><th>Store</th><th>Email</th><th>Phone</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {users.data?.users.map((u) => (
+              <tr key={u.userId}>
+                <td>{u.name || "–"}</td><td>{u.storeName || "–"}</td><td>{u.email}</td><td>{u.phone || "–"}</td>
+                <td><span className={`stock-flag ${u.status === "approved" ? "stock-flag-ok" : u.status === "pending" ? "stock-flag-warn" : "stock-flag-bad"}`}>{u.status}</span></td>
+                <td className="row-actions">
+                  {u.userId !== myId && u.status !== "approved" && <button type="button" className="button button-primary" onClick={() => void set(u.userId, "approved")}>Approve</button>}
+                  {u.userId !== myId && u.status !== "rejected" && <button type="button" className="button button-secondary" onClick={() => void set(u.userId, "rejected")}>{u.status === "approved" ? "Block" : "Reject"}</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Panel>
   );
 }

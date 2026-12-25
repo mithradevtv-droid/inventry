@@ -1,4 +1,5 @@
-import { desc, eq, or } from "drizzle-orm";
+import { denied, owner } from "@/db/account";
+import { and, desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { fail, isDuplicate, onHandSql, text, whole } from "@/db/stock";
 import { channels, products, sales } from "@/db/schema";
@@ -8,6 +9,8 @@ export const dynamic = "force-dynamic";
 class OrderError extends globalThis.Error {}
 
 export async function GET(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const code = text(new URL(request.url).searchParams.get("code"), 80);
     const query = db
@@ -26,7 +29,9 @@ export async function GET(request: Request) {
       .from(sales)
       .innerJoin(products, eq(sales.productId, products.id))
       .innerJoin(channels, eq(sales.channelId, channels.id));
-    const rows = code ? await query.where(or(eq(sales.orderId, code), eq(sales.awb, code))) : await query.orderBy(desc(sales.createdAt)).limit(100);
+    const rows = code
+      ? await query.where(and(eq(sales.ownerId, ownerId), or(eq(sales.orderId, code), eq(sales.awb, code))))
+      : await query.where(eq(sales.ownerId, ownerId)).orderBy(desc(sales.createdAt)).limit(100);
     return Response.json({ sales: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   } catch (error) {
     console.error(error);
@@ -36,6 +41,8 @@ export async function GET(request: Request) {
 
 // Record one order with one or more products. All of it saves, or none of it.
 export async function POST(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const body = await request.json();
     const orderId = text(body?.orderId, 80);
@@ -48,11 +55,13 @@ export async function POST(request: Request) {
       return fail("Enter the order ID, channel, and at least one product with a quantity.");
     }
     await db.transaction(async (tx) => {
+      const [channel] = await tx.select({ id: channels.id }).from(channels).where(and(eq(channels.id, channelId), eq(channels.ownerId, ownerId)));
+      if (!channel) throw new OrderError("Unknown channel.");
       for (const item of items) {
-        const [product] = await tx.select({ name: products.name, variant: products.variant, onHand: onHandSql(products.id) }).from(products).where(eq(products.id, item.productId)).for("update");
+        const [product] = await tx.select({ name: products.name, variant: products.variant, onHand: onHandSql(products.id) }).from(products).where(and(eq(products.id, item.productId), eq(products.ownerId, ownerId))).for("update");
         if (!product) throw new OrderError("Product not found.");
         if (product.onHand < item.quantity) throw new OrderError(`Only ${product.onHand} in stock for ${product.name} ${product.variant}.`);
-        await tx.insert(sales).values({ orderId, awb, channelId, ...item });
+        await tx.insert(sales).values({ ownerId, orderId, awb, channelId, ...item });
       }
     });
     return Response.json({ ok: true }, { status: 201 });
@@ -66,10 +75,12 @@ export async function POST(request: Request) {
 
 // Undo a mistaken sale: the quantity goes back to stock.
 export async function DELETE(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
   try {
     const id = whole(new URL(request.url).searchParams.get("id"));
     if (!Number.isInteger(id)) return fail("Invalid sale.");
-    await db.delete(sales).where(eq(sales.id, id));
+    await db.delete(sales).where(and(eq(sales.id, id), eq(sales.ownerId, ownerId)));
     return Response.json({ ok: true });
   } catch (error) {
     console.error(error);

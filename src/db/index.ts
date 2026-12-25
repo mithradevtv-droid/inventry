@@ -24,3 +24,6 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export const db = drizzle(pool);
+
+// Idle connections can be closed by the database; log it instead of crashing.
+pool.on("error", (error) => console.error(error));
