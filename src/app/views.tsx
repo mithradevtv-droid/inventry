@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes } from "react";
 
 type Product = { id: number; name: string; variant: string; sku: string; onHand: number };
 type Channel = { id: number; name: string; logo: string; sold: number; returned: number };
@@ -52,8 +52,80 @@ function useChannelTag() {
   );
 }
 
+// A dropdown you can type in to search.
+function SearchSelect({ children, required, ref, onKeyDown, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { ref?: Ref<HTMLSelectElement> }) {
+  const select = useRef<HTMLSelectElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [shownText, setShownText] = useState("");
+  const [options, setOptions] = useState<{ value: string; label: string }[]>([]);
+
+  // Share the hidden dropdown with the page, but send focus to the typing box.
+  const attach = (el: HTMLSelectElement | null) => {
+    select.current = el;
+    if (el) el.focus = () => input.current?.focus();
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  };
+
+  const sync = () => {
+    const current = select.current?.selectedOptions[0];
+    setShownText(current?.value ? current.text : "");
+  };
+  useEffect(() => {
+    sync();
+  });
+
+  const show = () => {
+    setOptions(Array.from(select.current?.options ?? []).filter((o) => o.value && !o.disabled).map((o) => ({ value: o.value, label: o.text })));
+    setOpen(true);
+  };
+  const close = () => { setOpen(false); setQuery(""); };
+  const choose = (value: string) => {
+    const el = select.current!;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    sync();
+    close();
+  };
+  const matches = options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()));
+
+  function keys(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") return close();
+    if (e.key === "Enter") {
+      // Typed something: Enter takes the first match.
+      if (open && query) {
+        e.preventDefault();
+        if (matches[0]) choose(matches[0].value);
+        return;
+      }
+      close();
+    }
+    onKeyDown?.(e as unknown as KeyboardEvent<HTMLSelectElement>);
+  }
+
+  return (
+    <div className="search-select">
+      <input ref={input} value={open ? query : shownText} placeholder={open && shownText ? shownText : "Type to search"}
+        required={required && !shownText} disabled={props.disabled} aria-label={props["aria-label"]} autoComplete="off"
+        onFocus={show} onClick={show} onBlur={close}
+        onChange={(e) => { setQuery(e.target.value); setOpen(true); }} onKeyDown={keys} />
+      <select {...props} ref={attach} tabIndex={-1} aria-hidden="true" className="search-select-real">{children}</select>
+      {open && (
+        <div className="search-select-list">
+          {matches.map((o) => (
+            <button type="button" key={o.value} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o.value)}>{o.label}</button>
+          ))}
+          {!matches.length && <span>No match</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Ranking({ title, rows, render }: { title: string; rows: Row[]; render?: (label: string) => ReactNode }) {
-    const max = Math.max(...rows.map((row) => Number(row.units)), 1);
+  const max = Math.max(...rows.map((row) => Number(row.units)), 1);
   return (
     <div>
       <h3>{title}</h3>
@@ -208,7 +280,7 @@ export function SalesPage() {
             <label className="fld"><span>AWB number</span><input ref={awbRef} autoFocus maxLength={80} value={awb} onChange={(e) => setAwb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); orderRef.current?.focus(); } }} /></label>
             <label className="fld"><span>Order ID</span><input ref={orderRef} maxLength={80} value={orderId} onChange={(e) => setOrderId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); pickRef.current?.focus(); } }} /></label>
             <label className="fld"><span>Product (Enter to skip)</span>
-              <select ref={pickRef} value={pick} onChange={(e) => setPick(e.target.value)}
+              <SearchSelect ref={pickRef} value={pick} onChange={(e) => setPick(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
@@ -217,7 +289,7 @@ export function SalesPage() {
                 }}>
                 <option value="">Choose product…</option>
                 {list.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} left)</option>)}
-              </select>
+              </SearchSelect>
             </label>
             <label className="fld"><span>or SKU ID</span>
               <input ref={skuRef} maxLength={80} placeholder="Scan SKU" value={sku} onChange={(e) => setSku(e.target.value)}
@@ -436,10 +508,10 @@ export function StockPage({ onGoProducts }: { onGoProducts: () => void }) {
                 if (found) { setAdd({ ...add, productId: String(found.id) }); setSkuScan(""); setError(""); qtyRef.current?.focus(); }
                 else { setError(skuScan.trim() ? "No product with that SKU." : ""); selectRef.current?.focus(); }
               }} /></label>
-            <label className="fld"><span>Product</span><select ref={selectRef} required aria-label="Product" value={add.productId} onChange={(e) => setAdd({ ...add, productId: e.target.value })}>
+            <label className="fld"><span>Product</span><SearchSelect ref={selectRef} required aria-label="Product" value={add.productId} onChange={(e) => setAdd({ ...add, productId: e.target.value })}>
               <option value="">Choose product…</option>
               {list.map((p) => <option key={p.id} value={p.id}>{label(p)} ({p.onHand} now)</option>)}
-            </select></label>
+            </SearchSelect></label>
             <label className="fld"><span>Quantity arrived</span><input ref={qtyRef} required type="number" aria-label="Quantity arrived" placeholder="Use minus to correct" value={add.quantity} onChange={(e) => setAdd({ ...add, quantity: e.target.value })} /></label>
             <label className="fld"><span>Note (optional)</span><input maxLength={200} aria-label="Note (optional)" placeholder="Supplier, bill no." value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} /></label>
             <button className="button button-primary">Add to stock</button>
@@ -594,30 +666,30 @@ export function ReturnsPage() {
             ) : (
               <div className="returns-form">
                 <label className="fld"><span>Product</span>
-                  <select value={manual.productId} onChange={(e) => setManual({ ...manual, productId: e.target.value })}>
+                  <SearchSelect value={manual.productId} onChange={(e) => setManual({ ...manual, productId: e.target.value })}>
                     <option value="">Choose…</option>
                     {products.data?.products.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-                  </select>
+                  </SearchSelect>
                 </label>
                 <label className="fld"><span>Channel</span>
-                  <select value={manual.channelId} onChange={(e) => setManual({ ...manual, channelId: e.target.value })}>
+                  <SearchSelect value={manual.channelId} onChange={(e) => setManual({ ...manual, channelId: e.target.value })}>
                     <option value="">Choose…</option>
                     {channels.data?.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  </SearchSelect>
                 </label>
                 <label className="fld"><span>Quantity</span><input type="number" min="1" value={manual.quantity} onChange={(e) => setManual({ ...manual, quantity: e.target.value })} /></label>
               </div>
             )}
             <div className="returns-form">
               <label className="fld"><span>Return type (press 1 to 4)</span>
-                <select ref={kindRef} value={kind} onChange={(e) => setKind(e.target.value)}
+                <SearchSelect ref={kindRef} value={kind} onChange={(e) => setKind(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }}>
                   <option value="">Choose type…</option>
                   <option value="rto">1. RTO</option>
                   <option value="refund">2. Refund</option>
                   <option value="exchange">3. Exchange</option>
                   <option value="cancelled">4. Cancel</option>
-                </select>
+                </SearchSelect>
               </label>
               <label className="fld"><span>Return AWB, if different</span><input maxLength={80} value={returnAwb} onChange={(e) => setReturnAwb(e.target.value)} /></label>
               <button className="button button-primary" disabled={busy}>Save return (Enter)</button>

@@ -619,3 +619,11 @@ span.channel-logo { display: inline-grid; place-items: center; background: #4755
 .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; }
 
 .listing-table .channel-logo, .rank-row .channel-logo, .returns-total .channel-logo { width: 18px; height: 18px; font-size: 9px; }
+
+.search-select { position: relative; }
+.search-select input { width: 100%; }
+.search-select .search-select-real { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.search-select-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; max-height: 240px; overflow-y: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.search-select-list button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; background: #fff; color: #0f172a; text-align: left; cursor: pointer; }
+.search-select-list button:hover { background: #f1f5f9; }
+.search-select-list span { display: block; padding: 10px 12px; color: #64748b; }
