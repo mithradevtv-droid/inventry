@@ -154,7 +154,7 @@ const NAV: { view: View; label: string; icon: IconName }[] = [
 const META: Record<View, { title: string; description: string }> = {
   users: { title: "Users", description: "Approve new accounts." },
   profile: { title: "Profile", description: "Your basic details and log out." },
-  overview: { title: "Welcome back, Sreevel", description: "The last 30 days at a glance." },
+  overview: { title: "Welcome back, Sreevel", description: "This month at a glance." },
   history: { title: "Product history", description: "Search a SKU or name to see its full history." },
   sales: { title: "Sales", description: "Scan an order and the stock drops." },
   products: { title: "Products", description: "Add the products you sell." },

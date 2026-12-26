@@ -1,6 +1,7 @@
+import { monthStart } from "@/db/month";
 import { currentStore } from "@/db/store";
 import { denied, owner } from "@/db/account";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, gte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { fail, isDuplicate, onHandSql, text, whole } from "@/db/stock";
 import { channels, products, sales } from "@/db/schema";
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
       .innerJoin(channels, eq(sales.channelId, channels.id));
     const rows = code
       ? await query.where(and(eq(sales.ownerId, ownerId), eq(sales.storeId, storeId), or(eq(sales.orderId, code), eq(sales.awb, code))))
-      : await query.where(and(eq(sales.ownerId, ownerId), eq(sales.storeId, storeId))).orderBy(desc(sales.createdAt)).limit(100);
+      : await query.where(and(eq(sales.ownerId, ownerId), eq(sales.storeId, storeId), gte(sales.createdAt, monthStart))).orderBy(desc(sales.createdAt)).limit(100);
     return Response.json({ sales: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   } catch (error) {
     console.error(error);

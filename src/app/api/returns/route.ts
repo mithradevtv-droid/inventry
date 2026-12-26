@@ -1,5 +1,6 @@
+import { monthStart } from "@/db/month";
 import { currentStore } from "@/db/store";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { denied, owner } from "@/db/account";
 import { fail, isDuplicate, text, whole } from "@/db/stock";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
       .from(productReturns)
       .innerJoin(products, eq(productReturns.productId, products.id))
       .innerJoin(channels, eq(productReturns.channelId, channels.id))
-      .where(and(eq(productReturns.ownerId, ownerId), eq(productReturns.storeId, (await currentStore(request, ownerId)).id)))
+      .where(and(eq(productReturns.ownerId, ownerId), eq(productReturns.storeId, (await currentStore(request, ownerId)).id), gte(productReturns.createdAt, monthStart)))
       .orderBy(desc(productReturns.createdAt))
       .limit(2000);
     return Response.json({ returns: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
