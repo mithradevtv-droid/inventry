@@ -1,3 +1,4 @@
+import { currentStore } from "@/db/store";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { denied, owner } from "@/db/account";
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
       .from(productReturns)
       .innerJoin(products, eq(productReturns.productId, products.id))
       .innerJoin(channels, eq(productReturns.channelId, channels.id))
-      .where(eq(productReturns.ownerId, ownerId))
+      .where(and(eq(productReturns.ownerId, ownerId), eq(productReturns.storeId, (await currentStore(request, ownerId)).id)))
       .orderBy(desc(productReturns.createdAt))
       .limit(2000);
     return Response.json({ returns: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
     }
 
     // The products and channels must belong to this user.
+    const storeId = (await currentStore(request, ownerId)).id;
     const productIds = [...new Set(items.map((i) => i.productId))];
     const channelIds = [...new Set(items.map((i) => i.channelId))];
     const ownProducts = await db
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
     const ownChannels = await db
       .select({ id: channels.id })
       .from(channels)
-      .where(and(eq(channels.ownerId, ownerId), inArray(channels.id, channelIds)));
+      .where(and(eq(channels.ownerId, ownerId), eq(channels.storeId, storeId), inArray(channels.id, channelIds)));
     if (ownProducts.length !== productIds.length || ownChannels.length !== channelIds.length) {
       return fail("Unknown product or channel.");
     }
@@ -69,13 +71,13 @@ export async function POST(request: Request) {
     const sold = await db
       .select({ productId: sales.productId, quantity: sales.quantity })
       .from(sales)
-      .where(and(eq(sales.ownerId, ownerId), eq(sales.orderId, orderId)));
+      .where(and(eq(sales.ownerId, ownerId), eq(sales.orderId, orderId), eq(sales.storeId, storeId)));
     if (items.some((i) => sold.some((row) => row.productId === i.productId && i.quantity > row.quantity))) {
       return fail("Return quantity is more than the quantity sold.");
     }
 
     // One statement, so either every product is saved or none.
-    await db.insert(productReturns).values(items.map((item) => ({ ...item, ownerId, orderId, rmpNumber, kind })));
+    await db.insert(productReturns).values(items.map((item) => ({ ...item, ownerId, storeId, orderId, rmpNumber, kind })));
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (isDuplicate(error)) return fail("A return is already recorded for this order and product.", 409);

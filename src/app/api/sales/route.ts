@@ -1,3 +1,4 @@
+import { currentStore } from "@/db/store";
 import { denied, owner } from "@/db/account";
 import { and, desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   const ownerId = await owner(request);
   if (!ownerId) return denied();
   try {
+    const storeId = (await currentStore(request, ownerId)).id;
     const code = text(new URL(request.url).searchParams.get("code"), 80);
     const query = db
       .select({
@@ -30,8 +32,8 @@ export async function GET(request: Request) {
       .innerJoin(products, eq(sales.productId, products.id))
       .innerJoin(channels, eq(sales.channelId, channels.id));
     const rows = code
-      ? await query.where(and(eq(sales.ownerId, ownerId), or(eq(sales.orderId, code), eq(sales.awb, code))))
-      : await query.where(eq(sales.ownerId, ownerId)).orderBy(desc(sales.createdAt)).limit(100);
+      ? await query.where(and(eq(sales.ownerId, ownerId), eq(sales.storeId, storeId), or(eq(sales.orderId, code), eq(sales.awb, code))))
+      : await query.where(and(eq(sales.ownerId, ownerId), eq(sales.storeId, storeId))).orderBy(desc(sales.createdAt)).limit(100);
     return Response.json({ sales: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })) });
   } catch (error) {
     console.error(error);
@@ -54,14 +56,15 @@ export async function POST(request: Request) {
     if (!orderId || !Number.isInteger(channelId) || !items.length || !valid) {
       return fail("Enter the order ID, channel, and at least one product with a quantity.");
     }
+    const storeId = (await currentStore(request, ownerId)).id;
     await db.transaction(async (tx) => {
-      const [channel] = await tx.select({ id: channels.id }).from(channels).where(and(eq(channels.id, channelId), eq(channels.ownerId, ownerId)));
+      const [channel] = await tx.select({ id: channels.id }).from(channels).where(and(eq(channels.id, channelId), eq(channels.ownerId, ownerId), eq(channels.storeId, storeId)));
       if (!channel) throw new OrderError("Unknown channel.");
       for (const item of items) {
         const [product] = await tx.select({ name: products.name, variant: products.variant, onHand: onHandSql(products.id) }).from(products).where(and(eq(products.id, item.productId), eq(products.ownerId, ownerId))).for("update");
         if (!product) throw new OrderError("Product not found.");
         if (product.onHand < item.quantity) throw new OrderError(`Only ${product.onHand} in stock for ${product.name} ${product.variant}.`);
-        await tx.insert(sales).values({ ownerId, orderId, awb, channelId, ...item });
+        await tx.insert(sales).values({ ownerId, storeId, orderId, awb, channelId, ...item });
       }
     });
     return Response.json({ ok: true }, { status: 201 });

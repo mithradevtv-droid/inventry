@@ -3,7 +3,7 @@ const path = require("path");
 if (fs.existsSync("src/db/store.ts")) { console.log("Already done."); process.exit(); }
 const out = {};
 const missing = [];
-const read = (f) => out[f] ?? (out[f] = fs.readFileSync(f, "utf8"));
+const read = (f) => out[f] ?? (out[f] = fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n"));
 function swap(f, from, to) {
   if (!read(f).includes(from)) return missing.push(f + " -> " + from);
   out[f] = out[f].split(from).join(to);

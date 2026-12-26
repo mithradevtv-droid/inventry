@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { addDefaultChannels, isAdmin } from "@/db/account";
+import { isAdmin } from "@/db/account";
 import { accounts } from "@/db/schema";
 import { fail, text } from "@/db/stock";
 
@@ -25,7 +25,7 @@ export async function PATCH(request: Request) {
     if (!["approved", "rejected"].includes(status)) return fail("Invalid status.");
     if (userId === request.headers.get("x-user-id")) return fail("You cannot change your own access.");
     await db.update(accounts).set({ status }).where(eq(accounts.userId, userId));
-    if (status === "approved") await addDefaultChannels(userId);
+    
     return Response.json({ ok: true });
   } catch (error) {
     console.error(error);

@@ -1,3 +1,5 @@
+import { denied, owner } from "@/db/account";
+import { currentStore } from "@/db/store";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { fail } from "@/db/stock";
@@ -21,20 +23,24 @@ function cell(value: string | number) {
 }
 
 
-export async function GET() {
+export async function GET(request: Request) {
+  const ownerId = await owner(request);
+  if (!ownerId) return denied();
+  const storeId = (await currentStore(request, ownerId)).id;
   try {
-    const items = await rowsOf<{ id: number; name: string; variant: string; sku: string; added: number; sold: number; returned: number }>(sql`
+    const items = await rowsOf<{ id: number; name: string; variant: string; sku: string; added: number; sold: number; returned: number; available: number }>(sql`
       select p.id, p.name, p.variant, p.sku,
         coalesce((select sum(se.quantity) from stock_entries se where se.product_id = p.id), 0)::int as added,
-        coalesce((select sum(s.quantity) from sales s where s.product_id = p.id), 0)::int as sold,
-        coalesce((select sum(r.quantity) from product_returns r where r.product_id = p.id), 0)::int as returned
-      from products p
+        coalesce((select sum(s.quantity) from sales s where s.product_id = p.id and s.store_id = ${storeId}), 0)::int as sold,
+        coalesce((select sum(r.quantity) from product_returns r where r.product_id = p.id and r.store_id = ${storeId}), 0)::int as returned,
+        (coalesce((select sum(quantity) from stock_entries where product_id = p.id), 0) - coalesce((select sum(quantity) from sales where product_id = p.id), 0))::int as available
+      from products p where p.owner_id = ${ownerId}
       order by p.name, p.variant`);
-    const channels = await rowsOf<{ id: number; name: string }>(sql`select id, name from channels order by name`);
+    const channels = await rowsOf<{ id: number; name: string }>(sql`select id, name from channels where store_id = ${storeId} order by name`);
     const soldBy = await rowsOf<{ product_id: number; channel_id: number; units: number }>(
-      sql`select product_id, channel_id, sum(quantity)::int as units from sales group by product_id, channel_id`);
+      sql`select product_id, channel_id, sum(quantity)::int as units from sales where store_id = ${storeId} group by product_id, channel_id`);
     const returnedBy = await rowsOf<{ product_id: number; channel_id: number; units: number }>(
-      sql`select product_id, channel_id, sum(quantity)::int as units from product_returns group by product_id, channel_id`);
+      sql`select product_id, channel_id, sum(quantity)::int as units from product_returns where store_id = ${storeId} group by product_id, channel_id`);
 
 
     const key = (p: number, c: number) => `${p}:${c}`;
@@ -52,7 +58,7 @@ export async function GET() {
     const totals = new Array(header.length - 3).fill(0) as number[];
     const lines = items.map((p) => {
       const nums = [
-        Number(p.added), Number(p.sold), Number(p.added) - Number(p.sold), Number(p.returned),
+        Number(p.added), Number(p.sold), Number(p.available), Number(p.returned),
         ...channels.map((c) => sold.get(key(p.id, c.id)) ?? 0),
         ...channels.map((c) => returned.get(key(p.id, c.id)) ?? 0),
       ];

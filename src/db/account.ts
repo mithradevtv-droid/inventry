@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "./index";
-import { accounts, channels } from "./schema";
+import { accounts } from "./schema";
 
 export const isAdmin = (email: string | null) => Boolean(email) && email!.toLowerCase() === (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
 
@@ -14,6 +14,3 @@ export async function owner(request: Request) {
 
 export const denied = () => Response.json({ error: "Your account is not approved." }, { status: 403 });
 
-export async function addDefaultChannels(ownerId: string) {
-  await db.insert(channels).values(["Amazon", "Flipkart", "Meesho", "Myntra", "JioMart"].map((name) => ({ ownerId, name }))).onConflictDoNothing();
-}

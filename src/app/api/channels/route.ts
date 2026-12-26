@@ -1,3 +1,4 @@
+import { currentStore } from "@/db/store";
 import { denied, owner } from "@/db/account";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
         returned: sql<number>`coalesce((select sum(r.quantity) from product_returns r where r.channel_id = "channels"."id"), 0)::int`,
       })
       .from(channels)
-      .where(eq(channels.ownerId, ownerId))
+      .where(and(eq(channels.ownerId, ownerId), eq(channels.storeId, (await currentStore(request, ownerId)).id)))
       .orderBy(asc(channels.name));
     return Response.json({ channels: rows });
   } catch (error) {
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   try {
     const values = read(await request.json());
     if (!values) return fail("Enter a name (2 or more letters) and a small image.");
-    await db.insert(channels).values({ ownerId, ...values });
+    await db.insert(channels).values({ ownerId, storeId: (await currentStore(request, ownerId)).id, ...values });
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (isDuplicate(error)) return fail("That channel already exists.", 409);

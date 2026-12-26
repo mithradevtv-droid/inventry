@@ -1,3 +1,4 @@
+import { isAdmin } from "@/db/account";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { fail, text } from "@/db/stock";
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 // Deletes ALL data: products, stock, sales, returns and channels. Cannot be undone.
 export async function POST(request: Request) {
+  if (!isAdmin(request.headers.get("x-user-email"))) return fail("Admin only.", 403);
   try {
     const body = await request.json().catch(() => null);
     if (text(body?.confirm, 20) !== "RESET") return fail("Type RESET to confirm.");

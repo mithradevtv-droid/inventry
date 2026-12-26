@@ -1,5 +1,6 @@
 "use client";
 
+import StoreSwitcher from "./store-switcher";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChannelsPage, HistoryPage, Overview, ProductsPage, ProfilePage, type Profile, ReturnsPage, SalesPage, StockPage, UsersPage } from "./views";
 
@@ -207,6 +208,7 @@ export default function Dashboard() {
       <button type="button" className="menu-scrim" aria-label="Close menu" onClick={() => setMenu(false)} />
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand name={profile?.storeName || "Inventory"} /></div>
+        <StoreSwitcher />
         <nav className="sidebar-nav" aria-label="Workspace navigation">
           <p className="nav-section-label">WORKSPACE</p>
           {[...NAV, ...(account?.admin ? [{ view: "users" as View, label: "Users", icon: "store" as IconName }] : [])].map((item) => (

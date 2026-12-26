@@ -1,7 +1,8 @@
+import { currentStore } from "@/db/store";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { addDefaultChannels, isAdmin } from "@/db/account";
-import { accounts } from "@/db/schema";
+import { isAdmin } from "@/db/account";
+import { accounts, stores } from "@/db/schema";
 import { fail, text } from "@/db/stock";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +17,9 @@ export async function GET(request: Request) {
     if (!account || (admin && account.status !== "approved")) {
       const status = admin ? "approved" : "pending";
       [account] = await db.insert(accounts).values({ userId, email, status }).onConflictDoUpdate({ target: accounts.userId, set: { status } }).returning();
-      if (admin) await addDefaultChannels(userId);
+      
     }
+    if (account.status === "approved") account.storeName = (await currentStore(request, userId)).name;
     return Response.json({ account, admin });
   } catch (error) {
     console.error(error);
@@ -32,7 +34,9 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const values = { name: text(body?.name, 80), storeName: text(body?.storeName, 120), phone: text(body?.phone, 20) };
     if (!values.name) return fail("Enter your name.");
-    await db.update(accounts).set(values).where(eq(accounts.userId, userId));
+    const store = await currentStore(request, userId);
+    await db.update(accounts).set({ name: values.name, phone: values.phone }).where(eq(accounts.userId, userId));
+    if (values.storeName) await db.update(stores).set({ name: values.storeName }).where(eq(stores.id, store.id));
     return Response.json({ ok: true });
   } catch (error) {
     console.error(error);
